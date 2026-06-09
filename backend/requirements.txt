@@ -1,0 +1,36 @@
+# ── Web Framework ─────────────────────────────────────────
+fastapi==0.112.2
+uvicorn[standard]==0.30.6
+python-multipart==0.0.9
+
+# ── Database ──────────────────────────────────────────────
+SQLAlchemy==2.0.32
+alembic==1.13.2
+psycopg[binary]==3.2.1
+
+# ── HTTP / Async ──────────────────────────────────────────
+httpx==0.27.0
+anyio==4.4.0
+
+# ── Settings / Config ─────────────────────────────────────
+pydantic-settings==2.4.0
+python-dotenv==1.0.1
+
+# ── F1 Data ───────────────────────────────────────────────
+# FastF1: historical session data, lap times, telemetry.
+# Requires internet on first use to populate local cache.
+fastf1==3.4.0
+
+# ── FastF1 transitive deps (pinned for venv stability) ────
+numpy>=1.24,<3
+pandas>=1.5.3,<3
+matplotlib>=3.5
+requests>=2.28
+requests-cache>=1.0
+timple>=0.1.7
+rapidfuzz>=3.0
+
+# ── Dev / Testing (optional, comment out for prod) ────────
+# pytest==8.3.2
+# pytest-asyncio==0.23.8
+# httpx  # already above
