@@ -1,0 +1,177 @@
+@import "tailwindcss";
+@import "glisse/styles.css";
+
+@layer base {
+  :root,
+  [data-theme="dark"] {
+    --font-hero: 'Geist', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-display: 'Geist', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Reactive Liquid Glass optical controls (updated by useAppearanceSettings) */
+    --glass-blur: 26px;
+    --glass-opacity: 0.38;
+    --glass-saturation: 195%;
+    --glass-rim: 0.26;
+    --topbar-blur: 4px;
+    --topbar-haze: 0.08;
+    --glass-accent: #e10600;
+
+    --lg-fill: var(--glass-accent);
+    --lg-on: #10b981;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #05070c;
+    color: #f4f7fb;
+    overflow-x: hidden;
+    letter-spacing: -0.011em;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+  }
+
+  .font-hero {
+    font-family: var(--font-hero);
+    letter-spacing: -0.04em;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Liquid Glass + designs.here specular rim surfaces driven by live settings */
+.liquid-surface {
+  background: linear-gradient(
+    145deg,
+    rgba(22, 28, 46, calc(var(--glass-opacity) + 0.14)) 0%,
+    rgba(10, 14, 24, var(--glass-opacity)) 55%,
+    rgba(16, 20, 34, calc(var(--glass-opacity) + 0.08)) 100%
+  );
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid rgba(255, 255, 255, calc(var(--glass-rim) * 0.48));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, var(--glass-rim)),
+    inset 1px 0 0 rgba(255, 255, 255, calc(var(--glass-rim) * 0.38)),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 24px 60px -12px rgba(0, 0, 0, 0.55);
+}
+
+.liquid-card {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, calc(var(--glass-opacity) * 0.22)) 0%,
+    rgba(255, 255, 255, calc(var(--glass-opacity) * 0.07)) 100%
+  );
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.85)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.85)) saturate(var(--glass-saturation));
+  border: 1px solid rgba(255, 255, 255, calc(var(--glass-rim) * 0.45));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-rim) * 0.92)),
+    0 16px 40px -12px rgba(0, 0, 0, 0.45);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+
+.liquid-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, calc(var(--glass-rim) + 0.08));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--glass-rim) + 0.14)),
+    0 22px 48px -10px rgba(0, 0, 0, 0.65);
+}
+
+.rim-chip {
+  background: rgba(255, 255, 255, calc(var(--glass-opacity) * 0.16));
+  border: 1px solid rgba(255, 255, 255, calc(var(--glass-rim) * 0.55));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--glass-rim));
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.65)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.65)) saturate(var(--glass-saturation));
+}
+
+.etch-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.18) 25%,
+    rgba(255, 255, 255, 0.18) 75%,
+    transparent 100%
+  );
+}
+
+/* Crystal-clear Liquid Glass TopBar (inherits user blur & haze controls) */
+.throttle-topbar {
+  --lg-blur: var(--topbar-blur, 4px);
+  --lg-glass: rgba(255, 255, 255, var(--topbar-haze, 0.08));
+  --lg-glass-clear: rgba(255, 255, 255, var(--topbar-haze, 0.08));
+  --lg-field-glass: rgba(255, 255, 255, var(--topbar-haze, 0.08));
+  --lg-field-glass-active: rgba(255, 255, 255, calc(var(--topbar-haze, 0.08) + 0.08));
+  --lg-field-saturate: var(--lg-saturate, 1.95);
+  --lg-field-gain: 1.06;
+  --lg-field-shine: var(--lg-rim-shine, 0.32);
+  --lg-field-outline: rgba(255, 255, 255, calc(var(--glass-rim) * 0.65));
+  --lg-field-shade: transparent;
+  --lg-edge: rgba(255, 255, 255, calc(var(--glass-rim) * 0.85));
+  --lg-tab-well: rgba(255, 255, 255, 0.06);
+  --lg-gain: 1.06;
+}
+
+.throttle-topbar .lg-tab-bar-glass {
+  --lg-blur: var(--topbar-blur, 4px);
+}
+
+.throttle-topbar[data-topbar-style="frosted"] {
+  --lg-glass: rgba(14, 18, 30, calc(var(--topbar-haze, 0.08) + 0.22));
+  --lg-glass-clear: rgba(14, 18, 30, calc(var(--topbar-haze, 0.08) + 0.22));
+  --lg-field-glass: rgba(14, 18, 30, calc(var(--topbar-haze, 0.08) + 0.22));
+  --lg-field-glass-active: rgba(22, 28, 44, calc(var(--topbar-haze, 0.08) + 0.30));
+  --lg-tab-well: rgba(0, 0, 0, 0.22);
+}
+
+/* Fix TabBar wrapper: zero scrollbars, inherit TopBar Liquid Glass */
+.throttle-tabbar {
+  --lg-tab-selected: var(--glass-accent);
+  overflow: visible;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle custom scrollbars for data tables/feeds */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,184 +1,66 @@
-# APEX / DATA
+# THROTTLE & f1-live-scraper
 
-APEX / DATA is a full-stack Formula racing dashboard built with FastAPI,
-PostgreSQL, and a dependency-free frontend. It combines season schedules,
-championship standings, historical classifications, circuit geometry, and
-optional live-session data in one responsive interface.
+Liquid Glass Formula 1 Pit-Wall Telemetry, Live Timing, Tyre Strategy, and Abu Dhabi GP Command platform powered directly by the official **F1 SignalR Core** feed (`/signalrcore`) with automatic multi-tier fallbacks and a React + TypeScript + `glisse` Liquid Glass frontend.
 
-This repository is also a learning project: the backend is deliberately split
-into routes, services, schemas, models, migrations, and seed data so each layer
-can be explored independently.
+## Architecture
 
-## V1 Features
+- **Tier-1 Live Timing (`signalr`)**: Connects directly to `wss://livetiming.formula1.com/signalrcore` via `f1_scraper.signalr_client.F1SignalRClient`, decoding `.z` (`CarData.z`, `Position.z`) and merging incremental patches in memory with optional `REC` archiving to SQLite (`data/f1_timing.db`) + raw JSONL (`data/raw/`).
+- **Tier-2 Fallback (`openf1`)**: Gently polls OpenF1 REST endpoints when SignalR has no active session.
+- **Tier-3 Fallback (`sqlite_replay` / `simulator`)**: Replays recorded SQLite sessions or runs a 4 Hz curvature-driven 22-car Pit-Wall Simulator across all 24 circuits so the live track map, telemetry traces, and stint strategy views remain interactive offline or between race weekends.
+- **Historical Data (`jolpica` → stale cache → `openf1` / bundled 2026 fallback)**: Single pooled `aiohttp.ClientSession` with TTL + stale-while-revalidate caching (zero Postgres or Docker required).
 
-- 2026 race calendar with session times and race status
-- Driver and constructor championship standings
-- Historical race and qualifying classifications
-- Most recent Grand Prix result with podium and full classification
-- Responsive circuit outlines for every 2026 venue
-- Weekend overview with the next session and countdown
-- Driver grid and profile details
-- Race-only Driver of the Race voting
-- Light and dark themes with saved preference
-- Responsive desktop and mobile navigation
-- Automatic Jolpica fallback schedule during upstream outages
-- Optional OpenF1 live timing proxy
+## Setup
 
-## Stack
-
-| Layer | Technology |
-| --- | --- |
-| API | FastAPI, Uvicorn |
-| Database | PostgreSQL |
-| ORM and migrations | SQLAlchemy, Alembic |
-| Validation and settings | Pydantic |
-| External data | Jolpica, FastF1, OpenF1 |
-| Frontend | HTML, CSS, vanilla JavaScript |
-| Local services | Docker Compose |
-
-## Data Sources
-
-- [Jolpica](https://jolpi.ca/) supplies schedules, standings, and completed
-  race and qualifying classifications.
-- [FastF1](https://docs.fastf1.dev/) is used for optional historical session
-  enrichment.
-- [OpenF1](https://openf1.org/) supplies live-session data when credentials
-  with the required access are configured.
-- Circuit centerlines are derived from
-  [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits).
-
-The application remains useful without an OpenF1 subscription. Live timing is
-the only V1 feature that requires OpenF1 credentials and appropriate upstream
-access.
-
-## Project Structure
-
-```text
-.
-|-- backend/
-|   |-- alembic/              # Database migrations
-|   |-- app/
-|   |   |-- api/v1/           # FastAPI route modules
-|   |   |-- core/             # Application settings
-|   |   |-- data/             # Bundled 2026 fallback schedule
-|   |   |-- db/               # Engine and session setup
-|   |   |-- models/           # SQLAlchemy models
-|   |   |-- schemas/          # Pydantic schemas
-|   |   |-- seed/             # Demo data seeding
-|   |   `-- services/         # External F1 data clients
-|   |-- alembic.ini
-|   `-- requirements.txt
-|-- frontend/
-|   |-- css/redesign.css
-|   |-- js/
-|   |   |-- circuit-data.js   # 2026 circuit geometry registry
-|   |   `-- ...               # Feature modules
-|   `-- index.html
-|-- docs/                     # Step-by-step learning notes
-|-- .env.example
-`-- docker-compose.yml
-```
-
-## Local Setup
-
-### 1. Configure the environment
-
-From the repository root:
+### 1. Python Backend & Scraper
 
 ```powershell
-Copy-Item .env.example .env
-```
-
-The included values connect the API to the Docker PostgreSQL service. OpenF1
-credentials are optional:
-
-```dotenv
-OPENF1_USERNAME=
-OPENF1_PASSWORD=
-```
-
-Do not commit `.env`.
-
-### 2. Start PostgreSQL
-
-```powershell
-docker compose up -d db
-```
-
-### 3. Create the Python environment
-
-```powershell
-cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+pip install -e ".[dev]"
 ```
 
-On macOS or Linux, activate it with:
-
-```bash
-source .venv/bin/activate
-```
-
-### 4. Apply migrations and seed data
-
-Run these commands from `backend/`:
+### 2. Frontend Build
 
 ```powershell
-alembic upgrade head
-python -m app.seed.seed_demo_data
+cd frontend
+npm install
+npm run build
+cd ..
 ```
 
-### 5. Start the application
+## Running the Pit-Wall App
+
+Start the single-process FastAPI server (serves both the API/WebSocket and built `frontend/dist`):
 
 ```powershell
-uvicorn app.main:app --reload
+apex-server
+# or: uvicorn apex_api.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open:
+Open **http://127.0.0.1:8000** in your browser.
 
-- Web app: <http://127.0.0.1:8000/app/>
-- API documentation: <http://127.0.0.1:8000/docs>
-- Health check: <http://127.0.0.1:8000/health>
+For frontend hot-reload during development, run `uvicorn apex_api.main:app --port 8000` in one terminal and `cd frontend && npm run dev` in another (open `http://localhost:5173`).
 
-FastAPI serves the frontend from the same process, so a separate frontend
-development server is not required.
+## Running the CLI Scraper (`f1-scraper`)
 
-## Useful API Routes
+Capture live SignalR Core streams directly into SQLite + raw JSONL:
 
-```text
-GET  /health
-GET  /api/v1/calendar
-GET  /api/v1/calendar/next
-GET  /api/v1/calendar/weekend
-GET  /api/v1/calendar/{round}/results
-GET  /api/v1/calendar/{round}/qualifying
-GET  /api/v1/standings/drivers
-GET  /api/v1/standings/constructors
-GET  /api/v1/driver-profiles
-GET  /api/v1/live/sessions
-GET  /api/v1/live/timings
-GET  /api/v1/vote
-POST /api/v1/vote
+```powershell
+f1-scraper live --db data/f1_timing.db --raw-dir data/raw
+f1-scraper live --duration 30 --db data/f1_timing.db --raw-dir data/raw
+f1-scraper stats --db data/f1_timing.db
 ```
 
-Interactive schemas and response examples are available through Swagger at
-`/docs`.
+Replay archived F1 static sessions (requires `F1_TV_TOKEN`):
 
-## Learning Notes
+```powershell
+$env:F1_TV_TOKEN = "<your-f1tv-bearer-token>"
+f1-scraper list-sessions --year 2024 --meeting Bahrain
+f1-scraper replay --path "2024/2024-03-02_Bahrain_Grand_Prix/2024-03-02_Race/"
+```
 
-The `docs/` directory contains the early guided lessons used to build the
-backend foundation:
+## Tests
 
-- `lesson-01-backend-foundation.md`
-- `lesson-02-crud-and-seed-data.md`
-
-## V1 Limitations
-
-- Live timing depends on OpenF1 access and upstream availability.
-- Practice-session classifications may be unavailable while FastF1 data is
-  unpublished or still processing.
-- The editorial section currently contains static project content.
-- This is an independent project and is not affiliated with Formula 1, the
-  FIA, or any team.
+```powershell
+.\.venv\Scripts\pytest.exe --basetemp=.pytest_cache/tmp -v
+```
