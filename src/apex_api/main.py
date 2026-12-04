@@ -179,7 +179,7 @@ def create_app(
             "sessions": sessions,
             "next_session": next_session or sessions[-1],
             "readiness": {
-                "signalr_ready": signalr_enabled,
+                "signalr_ready": signalr_enabled or is_serverless,
                 "active_source": hub.active_source,
                 "live_mode": hub.mode,
                 "recording": hub.adapter.recording,

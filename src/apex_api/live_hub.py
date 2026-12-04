@@ -8,15 +8,24 @@ import logging
 import sqlite3
 import time
 from collections import deque
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import aiohttp
 from fastapi import WebSocket
 
 from apex_api.data.grid_2026 import get_driver_media
 from apex_api.simulator import RaceSimulator, load_circuits_data
-from f1_scraper.config import ALL_TOPICS, STATIC_BASE_URL
+from f1_scraper.config import (
+    ALL_TOPICS,
+    DEFAULT_HEADERS,
+    SIGNALR_BASE_URL,
+    SIGNALR_RECORD_SEPARATOR,
+    SIGNALR_WS_URL,
+    STATIC_BASE_URL,
+)
 from f1_scraper.decoder import StateTracker, decode_topic_payload
 from f1_scraper.signalr_client import F1SignalRClient
 from f1_scraper.storage import (
@@ -35,6 +44,24 @@ from f1_scraper.storage import (
 logger = logging.getLogger(__name__)
 
 OPENF1_BASE = "https://api.openf1.org/v1"
+
+
+def _resolve_circuit_meta(short_name: str, meeting_name: str = "") -> tuple[str, list[Any]]:
+    """Resolve canonical circuit key and polyline from bundled circuit geometry."""
+    circuits = load_circuits_data()
+    slug = short_name.strip().lower().replace(" ", "_")
+    if slug in circuits:
+        return slug, circuits[slug].get("points", [])
+    needle = short_name.strip().lower()
+    meeting_l = meeting_name.strip().lower()
+    for cid, meta in circuits.items():
+        cname = str(meta.get("name") or "").lower()
+        loc = str(meta.get("location") or "").lower()
+        if needle and (cid in slug or (cname and (needle in cname or cname in needle))):
+            return cid, meta.get("points", [])
+        if meeting_l and (cid.replace("_", " ") in meeting_l or (loc and loc in meeting_l)):
+            return cid, meta.get("points", [])
+    return slug or "live", []
 
 
 class LivePipelineAdapter:
@@ -390,12 +417,18 @@ class LivePipelineAdapter:
                 elif "IN THIS LAP" in msg or "WITHDRAWN" in msg or "ENDING" in msg:
                     sc_active = False
 
+        circuit_id_resolved, fallback_points = _resolve_circuit_meta(
+            str(circuit.get("ShortName") or ""),
+            str(meeting.get("Name") or ""),
+        )
+        track_points_out = list(self._track_points) if self._track_points else fallback_points
+
         return {
             "source": "signalr",
             "mode": "signalr",
             "is_live": True,
             "recording": self._recording,
-            "circuit_id": str(circuit.get("ShortName") or "").lower().replace(" ", "_") or "live",
+            "circuit_id": circuit_id_resolved,
             "session": {
                 "session_key": self.session_key or "live",
                 "meeting_name": str(meeting.get("Name") or "Formula 1 Live Session"),
@@ -422,7 +455,7 @@ class LivePipelineAdapter:
             } if weather_raw else None,
             "drs_enabled": drs_enabled,
             "safety_car": sc_active,
-            "track_points": list(self._track_points),
+            "track_points": track_points_out,
             "positions": positions_out,
             "leaderboard": leaderboard,
             "stints": stints_summary,
@@ -460,6 +493,8 @@ class LiveTimingHub:
         self.simulator = RaceSimulator(circuit_id="yas_marina")
         self._openf1_snapshot: dict[str, Any] | None = None
         self._openf1_last_fetch: float = 0.0
+        self._signalr_last_fetch: float = 0.0
+        self._signalr_lock = asyncio.Lock()
 
         self._clients: dict[WebSocket, list[str]] = {}
         self._stop_event = asyncio.Event()
@@ -930,9 +965,115 @@ class LiveTimingHub:
         for _ in range(steps):
             self.simulator.step(0.25)
 
+    def _signalr_session_is_live_or_recent(self) -> bool:
+        """Check whether the SignalR session snapshot represents a live or recent (<4h) F1 session."""
+        if not self.adapter.has_active_data():
+            return False
+        info = self.adapter.state.session_info or {}
+        ss = self.adapter.state.get("SessionStatus")
+        status = str((ss.get("Status") if isinstance(ss, dict) else None) or info.get("SessionStatus") or "")
+        if status in {"Started", "Active", "Aborted", "Suspended", "Inactive"}:
+            return True
+
+        end_raw = info.get("EndDate")
+        if isinstance(end_raw, str) and end_raw.strip():
+            try:
+                end_dt = datetime.fromisoformat(end_raw.strip().replace("Z", "+00:00"))
+                if end_dt.tzinfo is None:
+                    gmt_raw = str(info.get("GmtOffset") or "00:00:00").strip()
+                    sign = -1 if gmt_raw.startswith("-") else 1
+                    parts = [int(p) for p in gmt_raw.lstrip("+-").split(":")[:3]]
+                    hrs = parts[0] if len(parts) > 0 else 0
+                    mins = parts[1] if len(parts) > 1 else 0
+                    secs = parts[2] if len(parts) > 2 else 0
+                    offset = timezone(sign * timedelta(hours=hrs, minutes=mins, seconds=secs))
+                    end_dt = end_dt.replace(tzinfo=offset)
+                age_sec = (datetime.now(timezone.utc) - end_dt.astimezone(timezone.utc)).total_seconds()
+                if -7200 <= age_sec <= 4 * 3600:
+                    return True
+            except Exception:
+                pass
+        return False
+
+    async def _fetch_signalr_snapshot(self, *, force: bool = False) -> bool:
+        """Perform a fast one-shot SignalR Core handshake + Subscribe snapshot for serverless requests."""
+        if not force and self.adapter.has_active_data() and (time.monotonic() - self._signalr_last_fetch) < 2.0:
+            return True
+
+        async with self._signalr_lock:
+            if not force and self.adapter.has_active_data() and (time.monotonic() - self._signalr_last_fetch) < 2.0:
+                return True
+
+            own_session = self._http is None or self._http.closed
+            http = aiohttp.ClientSession(headers=DEFAULT_HEADERS) if own_session else self._http
+            assert http is not None
+            try:
+                async with http.post(
+                    f"{SIGNALR_BASE_URL}/negotiate",
+                    params={"negotiateVersion": "1"},
+                    headers=DEFAULT_HEADERS,
+                    timeout=aiohttp.ClientTimeout(total=4),
+                ) as resp:
+                    if resp.status != 200:
+                        return self.adapter.has_active_data()
+                    neg = await resp.json()
+
+                token = neg.get("connectionToken")
+                ws_url = f"{SIGNALR_WS_URL}?{urlencode({'id': token})}" if token else SIGNALR_WS_URL
+                async with http.ws_connect(
+                    ws_url,
+                    headers=DEFAULT_HEADERS,
+                    timeout=aiohttp.ClientTimeout(total=5),
+                    max_msg_size=0,
+                ) as ws:
+                    await ws.send_str(json.dumps({"protocol": "json", "version": 1}) + SIGNALR_RECORD_SEPARATOR)
+                    await ws.receive(timeout=3)
+                    await ws.send_str(
+                        json.dumps({
+                            "type": 1,
+                            "invocationId": "1",
+                            "target": "Subscribe",
+                            "arguments": [list(ALL_TOPICS)],
+                        }) + SIGNALR_RECORD_SEPARATOR
+                    )
+
+                    deadline = time.monotonic() + 4.0
+                    while time.monotonic() < deadline:
+                        rem = max(0.2, deadline - time.monotonic())
+                        msg = await ws.receive(timeout=rem)
+                        if msg.type != aiohttp.WSMsgType.TEXT:
+                            if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                                break
+                            continue
+                        for raw_frame in msg.data.split(SIGNALR_RECORD_SEPARATOR):
+                            if not raw_frame.strip():
+                                continue
+                            obj = json.loads(raw_frame)
+                            if obj.get("type") == 3 and isinstance(obj.get("result"), dict):
+                                for topic, payload in obj["result"].items():
+                                    self.adapter.process(topic, payload)
+                                self._signalr_last_fetch = time.monotonic()
+                                return self.adapter.has_active_data()
+                            if obj.get("type") == 1 and obj.get("target") == "feed" and isinstance(obj.get("arguments"), list):
+                                args = obj["arguments"]
+                                if len(args) >= 2:
+                                    stream_ts = str(args[2]) if len(args) >= 3 and args[2] is not None else ""
+                                    self.adapter.process(str(args[0]), args[1], stream_ts=stream_ts)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("One-shot SignalR snapshot failed: %s", exc)
+            finally:
+                if own_session:
+                    await http.close()
+
+        return self.adapter.has_active_data()
+
     async def get_snapshot(self, selected_drivers: list[str] | None = None) -> dict[str, Any]:
         """Resolve the best available live snapshot according to current mode & 3-tier fallback."""
         if self._mode == "signalr":
+            if self._serverless:
+                await self._fetch_signalr_snapshot()
             self._active_source = "signalr"
             snap = self.adapter.build_snapshot(selected_drivers)
             snap["mode"] = "signalr"
@@ -971,7 +1112,10 @@ class LiveTimingHub:
             return snap
 
         # AUTO mode: Tier 1 SignalR -> Tier 2 OpenF1 -> Tier 3 Simulator
-        if self.adapter.has_active_data():
+        if self._serverless:
+            await self._fetch_signalr_snapshot()
+
+        if self.adapter.has_active_data() and (not self._serverless or self._signalr_session_is_live_or_recent()):
             self._active_source = "signalr"
             snap = self.adapter.build_snapshot(selected_drivers)
             snap["mode"] = "auto"
