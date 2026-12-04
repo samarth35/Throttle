@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export type BackdropTheme =
+  | 'f1_velocity'
   | 'washi_papercraft'
-  | 'yas_twilight'
-  | 'carbon_aero'
-  | 'monza_crimson'
-  | 'silverstone_mist';
+  | 'monza_crimson';
+
+const VALID_THEMES: readonly BackdropTheme[] = ['f1_velocity', 'washi_papercraft', 'monza_crimson'];
 
 export type TopbarStyle = 'clear' | 'frosted';
 
@@ -32,7 +32,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   topbarBlur: 4,
   topbarHaze: 0.08,
   accentColor: '#E10600',
-  bgTheme: 'washi_papercraft',
+  bgTheme: 'f1_velocity',
   bgIntensity: 1.0,
   bgMotion: true,
 };
@@ -43,7 +43,11 @@ function loadInitialSettings(): AppearanceSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_APPEARANCE;
-    return { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) };
+    const parsed = { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) };
+    if (!VALID_THEMES.includes(parsed.bgTheme)) {
+      parsed.bgTheme = 'f1_velocity';
+    }
+    return parsed;
   } catch {
     return DEFAULT_APPEARANCE;
   }

@@ -31,8 +31,8 @@ function drawTrace(
     ctx.stroke();
   });
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-  ctx.font = '600 10px "JetBrains Mono", monospace';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+  ctx.font = '600 10px "Geist Mono", monospace';
   ctx.fillText(`${label} (${unit})`, 10, 14);
 
   seriesList.forEach(({ samples, colour, dashed }) => {
@@ -55,6 +55,76 @@ function drawTrace(
     ctx.stroke();
     ctx.restore();
   });
+}
+
+function drawPedalTrace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  seriesList: { samples: TelemetrySample[]; colour: string; dashed: boolean }[],
+) {
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.lineWidth = 1;
+  [0.25, 0.5, 0.75].forEach((f) => {
+    const y = h * f;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  });
+
+  ctx.font = '600 10px "Geist Mono", monospace';
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.85)';
+  ctx.fillText('THROTTLE', 10, 14);
+  ctx.fillStyle = 'rgba(255, 59, 48, 0.85)';
+  ctx.fillText('BRAKE (%)', 76, 14);
+
+  seriesList.forEach(({ samples, colour, dashed }) => {
+    if (samples.length < 2) return;
+    const len = samples.length;
+
+    // Throttle curve
+    ctx.save();
+    ctx.shadowColor = colour;
+    ctx.shadowBlur = 6;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 2;
+    if (dashed) ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    samples.forEach((pt, idx) => {
+      const x = (idx / Math.max(1, len - 1)) * (w - 16) + 8;
+      const val = Math.max(0, Math.min(100, pt.throttle));
+      const y = h - 8 - (val / 100) * (h - 24);
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.restore();
+
+    // Brake overlay curve
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 59, 48, 0.85)';
+    ctx.lineWidth = 1.6;
+    if (dashed) ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    samples.forEach((pt, idx) => {
+      const x = (idx / Math.max(1, len - 1)) * (w - 16) + 8;
+      const val = Math.max(0, Math.min(100, pt.brake));
+      const y = h - 8 - (val / 100) * (h - 24);
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
+function parseSectorNum(val?: string): number | null {
+  if (!val || val === '--') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 export function TelemetryPanel({ snapshot, selectedDrivers, onClearDriver }: TelemetryPanelProps) {
@@ -80,10 +150,7 @@ export function TelemetryPanel({ snapshot, selectedDrivers, onClearDriver }: Tel
 
     const drawPair = (
       canvas: HTMLCanvasElement | null,
-      accessor: (s: TelemetrySample) => number,
-      maxVal: number,
-      label: string,
-      unit: string,
+      mode: 'speed' | 'pedal',
     ) => {
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -97,12 +164,22 @@ export function TelemetryPanel({ snapshot, selectedDrivers, onClearDriver }: Tel
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawTrace(ctx, w, h, series, accessor, maxVal, label, unit);
+      if (mode === 'speed') {
+        drawTrace(ctx, w, h, series, (s) => s.speed, 355, 'SPEED', 'km/h');
+      } else {
+        drawPedalTrace(ctx, w, h, series);
+      }
     };
 
-    drawPair(speedCanvasRef.current, (s) => s.speed, 355, 'SPEED', 'km/h');
-    drawPair(pedalCanvasRef.current, (s) => s.throttle, 100, 'THROTTLE', '%');
+    drawPair(speedCanvasRef.current, 'speed');
+    drawPair(pedalCanvasRef.current, 'pedal');
   }, [snapshot?.telemetry, snapshot?.leaderboard, activeNums]);
+
+  const d1 = activeNums[0] ? byNum.get(activeNums[0]) : undefined;
+  const d2 = activeNums[1] ? byNum.get(activeNums[1]) : undefined;
+  const peak1 = Number(d1?.best_speeds?.ST || d1?.speed_trap || 0);
+  const peak2 = Number(d2?.best_speeds?.ST || d2?.speed_trap || 0);
+  const speedDelta = peak1 > 0 && peak2 > 0 ? peak1 - peak2 : null;
 
   return (
     <div className="liquid-surface flex flex-col rounded-3xl overflow-hidden">
@@ -110,6 +187,11 @@ export function TelemetryPanel({ snapshot, selectedDrivers, onClearDriver }: Tel
         <div className="flex items-center gap-2">
           <Gauge className="h-4 w-4 text-[#E10600]" />
           <h2 className="font-display text-sm font-bold text-white">Live telemetry trace</h2>
+          {snapshot?.telemetry_estimated && (
+            <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+              Curvature sync
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -200,6 +282,37 @@ export function TelemetryPanel({ snapshot, selectedDrivers, onClearDriver }: Tel
           );
         })}
       </div>
+
+      {/* Head-to-Head Delta Bar (when comparing 2 drivers) */}
+      {d1 && d2 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-white/[0.02] px-4 py-2 text-[11px] font-mono-num">
+          <div className="flex items-center gap-2">
+            <span className="text-white/50">H2H</span>
+            <span className="font-bold text-white">{d1.tla} vs {d2.tla}</span>
+            {speedDelta !== null && (
+              <span className={speedDelta >= 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                Peak {speedDelta >= 0 ? `+${speedDelta}` : speedDelta} km/h
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            {[0, 1, 2].map((idx) => {
+              const s1 = parseSectorNum(d1.best_sectors?.[idx] || d1.sectors?.[idx]?.value);
+              const s2 = parseSectorNum(d2.best_sectors?.[idx] || d2.sectors?.[idx]?.value);
+              if (s1 === null || s2 === null) return null;
+              const diff = s1 - s2;
+              return (
+                <span key={idx} className={diff <= 0 ? 'text-emerald-300' : 'text-red-300'}>
+                  S{idx + 1} {diff <= 0 ? diff.toFixed(3) : `+${diff.toFixed(3)}`}s
+                </span>
+              );
+            })}
+            <span className="text-white/55">
+              {d1.compound[0] || '-'}·{d1.tyre_age}L / {d2.compound[0] || '-'}·{d2.tyre_age}L
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Synchronized neon glass traces */}
       <div className="grid grid-cols-1 gap-2.5 p-3.5">

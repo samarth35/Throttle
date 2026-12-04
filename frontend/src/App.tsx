@@ -7,6 +7,7 @@ import { TelemetryPanel } from './components/TelemetryPanel';
 import { TimingTower } from './components/TimingTower';
 import { SpeedAndSectorsBar } from './components/SpeedAndSectorsBar';
 import { RaceControlFeed } from './components/RaceControlFeed';
+import { PitWallExtras } from './components/PitWallExtras';
 import { StintsView } from './components/StintsView';
 import { StandingsView } from './components/StandingsView';
 import { CalendarView } from './components/CalendarView';
@@ -25,6 +26,7 @@ export default function App() {
     wsState,
     selectedDrivers,
     toggleDriverTelemetry,
+    selectTelemetryPair,
     setMode,
     setCircuit,
     toggleRecording,
@@ -74,6 +76,7 @@ export default function App() {
             )}
 
             <SpeedAndSectorsBar
+              snapshot={snapshot}
               leaderboard={snapshot?.leaderboard || []}
               onSelectDriver={toggleDriverTelemetry}
             />
@@ -105,6 +108,11 @@ export default function App() {
                 />
               </div>
             </div>
+
+            <PitWallExtras
+              snapshot={snapshot}
+              onCompareDrivers={selectTelemetryPair}
+            />
           </div>
         )}
 

@@ -17,7 +17,16 @@ import aiohttp
 from fastapi import WebSocket
 
 from apex_api.data.grid_2026 import get_driver_media
-from apex_api.simulator import RaceSimulator, load_circuits_data
+from apex_api.simulator import (
+    RaceSimulator,
+    _build_track_profile,
+    _fmt_sector_time,
+    compute_session_bests,
+    compute_telemetry_from_curvature,
+    load_circuits_data,
+    parse_lap_or_sector_sec,
+    sample_track_profile,
+)
 from f1_scraper.config import (
     ALL_TOPICS,
     DEFAULT_HEADERS,
@@ -76,10 +85,15 @@ class LivePipelineAdapter:
         self.raw_dir = raw_dir
 
         self._telemetry: dict[str, deque[dict[str, Any]]] = {}
+        self._synth_telemetry: dict[str, deque[dict[str, Any]]] = {}
+        self._best_sectors: dict[str, list[float | None]] = {}
+        self._best_speeds: dict[str, dict[str, int]] = {}
         self._positions: dict[str, dict[str, Any]] = {}
         self._track_points: deque[list[float]] = deque(maxlen=600)
         self._race_control: deque[dict[str, Any]] = deque(maxlen=50)
-        self._team_radio: deque[dict[str, Any]] = deque(maxlen=20)
+        self._rc_seen: set[tuple[str, str]] = set()
+        self._team_radio: deque[dict[str, Any]] = deque(maxlen=25)
+        self._radio_seen: set[tuple[str, str, str]] = set()
         self._pit_lane_times: deque[dict[str, Any]] = deque(maxlen=30)
 
         self._recording = False
@@ -136,26 +150,38 @@ class LivePipelineAdapter:
 
         if topic == "RaceControlMessages" and isinstance(decoded, dict):
             for _, msg in _iter_indexed_items(decoded.get("Messages")):
+                msg_utc = str(msg.get("Utc") or utc)
+                msg_text = str(msg.get("Message") or "")
+                key = (msg_utc, msg_text)
+                if key in self._rc_seen:
+                    continue
+                self._rc_seen.add(key)
                 self._race_control.append({
-                    "utc": str(msg.get("Utc") or utc),
+                    "utc": msg_utc,
                     "category": msg.get("Category"),
                     "flag": msg.get("Flag"),
                     "scope": msg.get("Scope"),
                     "sector": msg.get("Sector"),
                     "racing_number": str(msg["RacingNumber"]) if msg.get("RacingNumber") is not None else None,
                     "lap": _to_int(msg.get("Lap")),
-                    "message": str(msg.get("Message") or ""),
+                    "message": msg_text,
                 })
             return
 
         if topic == "TeamRadio" and isinstance(decoded, dict):
             session_path = str(self.state.session_info.get("Path") or "").strip("/")
             for _, cap in _iter_indexed_items(decoded.get("Captures")):
+                cap_utc = str(cap.get("Utc") or utc)
+                rnum = str(cap.get("RacingNumber") or "")
                 rel_path = str(cap.get("Path") or "")
+                key = (cap_utc, rnum, rel_path)
+                if key in self._radio_seen:
+                    continue
+                self._radio_seen.add(key)
                 audio_url = f"{STATIC_BASE_URL}/{session_path}/{rel_path}" if session_path and rel_path else None
                 self._team_radio.append({
-                    "utc": str(cap.get("Utc") or utc),
-                    "racing_number": str(cap.get("RacingNumber") or ""),
+                    "utc": cap_utc,
+                    "racing_number": rnum,
                     "path": rel_path,
                     "audio_url": audio_url,
                 })
@@ -266,6 +292,7 @@ class LivePipelineAdapter:
         drivers_raw = self.state.get("DriverList") or {}
         timing_raw = (self.state.get("TimingData") or {}).get("Lines") or {}
         app_raw = (self.state.get("TimingAppData") or {}).get("Lines") or {}
+        stats_raw = (self.state.get("TimingStats") or {}).get("Lines") or {}
 
         leaderboard: list[dict[str, Any]] = []
         stints_summary: list[dict[str, Any]] = []
@@ -280,10 +307,15 @@ class LivePipelineAdapter:
             drv = drivers_raw.get(num, {}) if isinstance(drivers_raw, dict) else {}
             line = timing_raw.get(num, {}) if isinstance(timing_raw, dict) else {}
             app = app_raw.get(num, {}) if isinstance(app_raw, dict) else {}
+            stat = stats_raw.get(num, {}) if isinstance(stats_raw, dict) else {}
 
-            pos = _to_int(line.get("Position") or drv.get("Line")) or 99
+            pos = _to_int(line.get("Position") or stat.get("Line") or drv.get("Line")) or 99
             sectors_raw = line.get("Sectors")
+            stat_best_secs = stat.get("BestSectors") if isinstance(stat, dict) else None
+            drv_best_secs = self._best_sectors.setdefault(str(num), [None, None, None])
+
             sectors_out: list[dict[str, Any]] = []
+            best_sectors_fmt: list[str] = []
             for s_idx in range(3):
                 sec = None
                 if isinstance(sectors_raw, list) and s_idx < len(sectors_raw):
@@ -291,14 +323,35 @@ class LivePipelineAdapter:
                 elif isinstance(sectors_raw, dict):
                     sec = sectors_raw.get(str(s_idx))
                 sec = sec if isinstance(sec, dict) else {}
+
+                stat_sec = None
+                if isinstance(stat_best_secs, list) and s_idx < len(stat_best_secs):
+                    stat_sec = stat_best_secs[s_idx]
+                elif isinstance(stat_best_secs, dict):
+                    stat_sec = stat_best_secs.get(str(s_idx))
+                stat_sec = stat_sec if isinstance(stat_sec, dict) else {}
+
+                cur_val = _extract_value(sec) or "--"
+                stat_val = _extract_value(stat_sec)
+                for cand in (cur_val, stat_val):
+                    parsed = parse_lap_or_sector_sec(cand)
+                    if parsed is not None and parsed > 5.0:
+                        prev = drv_best_secs[s_idx]
+                        if prev is None or parsed < prev:
+                            drv_best_secs[s_idx] = parsed
+
+                best_sectors_fmt.append(
+                    _fmt_sector_time(drv_best_secs[s_idx]) if drv_best_secs[s_idx] is not None else "--"
+                )
+
                 segs = []
                 for _, seg_obj in _iter_indexed_items(sec.get("Segments")):
                     st = _to_int(seg_obj.get("Status"))
                     if st is not None:
                         segs.append(st)
                 sectors_out.append({
-                    "value": _extract_value(sec) or "--",
-                    "overall_fastest": bool(sec.get("OverallFastest")),
+                    "value": cur_val,
+                    "overall_fastest": bool(sec.get("OverallFastest")) or (_to_int(stat_sec.get("Position")) == 1),
                     "personal_fastest": bool(sec.get("PersonalFastest")),
                     "segments": segs,
                 })
@@ -315,7 +368,18 @@ class LivePipelineAdapter:
             current_stint = stints_list[-1] if stints_list else {}
 
             speeds = line.get("Speeds") if isinstance(line.get("Speeds"), dict) else {}
+            stat_speeds = stat.get("BestSpeeds") if isinstance(stat.get("BestSpeeds"), dict) else {}
+            drv_best_spds = self._best_speeds.setdefault(str(num), {})
+            for trap_key in ("I1", "I2", "FL", "ST"):
+                for src_map in (stat_speeds, speeds):
+                    val_int = _to_int(_extract_value(src_map.get(trap_key)))
+                    if val_int is not None and val_int > 0:
+                        if val_int > drv_best_spds.get(trap_key, 0):
+                            drv_best_spds[trap_key] = val_int
+
             best_lap_obj = line.get("BestLapTime") if isinstance(line.get("BestLapTime"), dict) else {}
+            stat_best_lap_obj = stat.get("PersonalBestLapTime") if isinstance(stat.get("PersonalBestLapTime"), dict) else {}
+            best_lap_val = _extract_value(best_lap_obj) or _extract_value(stat_best_lap_obj) or "--"
             latest_tel = self._telemetry[num][-1] if num in self._telemetry and self._telemetry[num] else {}
 
             tla = str(drv.get("Tla") or num)
@@ -328,6 +392,9 @@ class LivePipelineAdapter:
                 live_headshot=drv.get("HeadshotUrl"),
             )
 
+            best_st_val = drv_best_spds.get("ST") or drv_best_spds.get("FL") or drv_best_spds.get("I2") or drv_best_spds.get("I1")
+            speed_trap_str = str(best_st_val) if best_st_val else (_extract_value(speeds.get("ST")) or _extract_value(speeds.get("FL")) or "--")
+
             leaderboard.append({
                 "position": pos,
                 "racing_number": str(num),
@@ -337,13 +404,15 @@ class LivePipelineAdapter:
                 "team_colour": colour,
                 "headshot_url": headshot_url,
                 "team_logo": team_logo,
-                "gap_to_leader": "LEADER" if pos == 1 else (str(line.get("GapToLeader") or "--")),
-                "interval": "--" if pos == 1 else (_extract_value(line.get("IntervalToPositionAhead")) or "--"),
+                "gap_to_leader": "LEADER" if pos == 1 else (str(line.get("GapToLeader") or line.get("TimeDiffToFastest") or "--")),
+                "interval": "--" if pos == 1 else (_extract_value(line.get("IntervalToPositionAhead")) or str(line.get("TimeDiffToPositionAhead") or "--")),
                 "last_lap": _extract_value(line.get("LastLapTime")) or "--",
-                "best_lap": _extract_value(best_lap_obj) or "--",
-                "is_fastest_lap": bool(best_lap_obj.get("OverallFastest")),
+                "best_lap": best_lap_val,
+                "is_fastest_lap": bool(best_lap_obj.get("OverallFastest")) or (_to_int(stat_best_lap_obj.get("Position")) == 1),
                 "sectors": sectors_out,
-                "speed_trap": _extract_value(speeds.get("ST")) or _extract_value(speeds.get("FL")) or "--",
+                "best_sectors": best_sectors_fmt,
+                "best_speeds": dict(drv_best_spds),
+                "speed_trap": speed_trap_str,
                 "compound": current_stint.get("compound", "UNKNOWN"),
                 "tyre_age": current_stint.get("total_laps", 0),
                 "new_tyre": current_stint.get("new", True),
@@ -400,6 +469,107 @@ class LivePipelineAdapter:
             if num in self._telemetry
         }
 
+        circuit_id_resolved, fallback_points = _resolve_circuit_meta(
+            str(circuit.get("ShortName") or ""),
+            str(meeting.get("Name") or ""),
+        )
+        track_points_out = list(self._track_points) if self._track_points else fallback_points
+
+        positions_estimated = False
+        telemetry_estimated = False
+        if len(track_points_out) >= 6 and leaderboard:
+            need_positions = len(positions_out) == 0
+            need_tel = any(num not in telemetry_map or len(telemetry_map[num]) < 2 for num in target_nums)
+            if need_positions or need_tel:
+                pts, cum_dist, curvatures, total_dist = _build_track_profile(track_points_out)
+                now_wall = time.time()
+                now_iso = utc_now_iso()
+                synth_speeds: dict[str, tuple[int, int]] = {}
+                for row in leaderboard:
+                    rnum = row["racing_number"]
+                    lap_sec = parse_lap_or_sector_sec(row.get("best_lap")) or 87.5
+                    lap_sec = max(70.0, min(120.0, lap_sec))
+                    pos_rank = max(1, min(22, int(row.get("position") or 99)))
+                    gap_parsed = parse_lap_or_sector_sec(str(row.get("gap_to_leader") or "").lstrip("+"))
+                    offset_laps = (gap_parsed / lap_sec) if gap_parsed is not None else ((pos_rank - 1) * 0.032)
+                    in_pit_flag = bool(row.get("in_pit") or row.get("retired") or row.get("stopped"))
+                    frac = 0.985 if in_pit_flag else ((now_wall / lap_sec - offset_laps) % 1.0)
+                    sx, sy, curv = sample_track_profile(pts, cum_dist, curvatures, total_dist, frac)
+
+                    try:
+                        top_spd = int(row.get("speed_trap") or 324)
+                        if top_spd < 240:
+                            top_spd = 324
+                    except (TypeError, ValueError):
+                        top_spd = 324
+
+                    sample_vals = compute_telemetry_from_curvature(
+                        curv,
+                        top_speed=top_spd,
+                        in_pit=in_pit_flag,
+                        in_drs=(pos_rank > 1 and (parse_lap_or_sector_sec(str(row.get("interval") or "").lstrip("+")) or 9.9) < 1.0),
+                    )
+                    synth_speeds[rnum] = (sample_vals["speed"], sample_vals["drs"])
+
+                    if need_positions:
+                        positions_out.append({
+                            "racing_number": rnum,
+                            "tla": row["tla"],
+                            "team_colour": row["team_colour"],
+                            "headshot_url": row.get("headshot_url"),
+                            "team_logo": row.get("team_logo"),
+                            "position": pos_rank,
+                            "x": round(sx, 5),
+                            "y": round(sy, 5),
+                            "status": "Pit" if in_pit_flag else "OnTrack",
+                            "speed": sample_vals["speed"],
+                            "compound": row.get("compound", "UNKNOWN"),
+                        })
+
+                    if rnum in target_nums and (rnum not in telemetry_map or len(telemetry_map[rnum]) < 2):
+                        buf = self._synth_telemetry.setdefault(rnum, deque(maxlen=64))
+                        if len(buf) < 40:
+                            buf.clear()
+                            for back in range(47, -1, -1):
+                                hist_frac = frac if in_pit_flag else ((frac - back * 0.0045) % 1.0)
+                                _, _, hcurv = sample_track_profile(pts, cum_dist, curvatures, total_dist, hist_frac)
+                                hvals = compute_telemetry_from_curvature(hcurv, top_speed=top_spd, in_pit=in_pit_flag)
+                                buf.append({"utc": now_iso, **hvals})
+                        else:
+                            buf.append({"utc": now_iso, **sample_vals})
+                        telemetry_map[rnum] = list(buf)
+                        telemetry_estimated = True
+
+                if need_positions:
+                    positions_estimated = True
+                for row in leaderboard:
+                    if row["speed"] == 0 and row["racing_number"] in synth_speeds:
+                        row["speed"], row["drs"] = synth_speeds[row["racing_number"]]
+
+        session_bests = compute_session_bests(leaderboard)
+        session_path = str(info.get("Path") or "").strip("/")
+        radio_out: list[dict[str, Any]] = []
+        for item in reversed(self._team_radio):
+            rnum = item.get("racing_number", "")
+            lb = by_num_lb.get(rnum, {})
+            audio_url = item.get("audio_url")
+            if not audio_url and session_path and item.get("path"):
+                audio_url = f"{STATIC_BASE_URL}/{session_path}/{item['path']}"
+            radio_out.append({
+                "utc": item.get("utc", ""),
+                "racing_number": rnum,
+                "tla": lb.get("tla") or rnum,
+                "full_name": lb.get("full_name") or f"Car #{rnum}",
+                "team_name": lb.get("team_name") or "--",
+                "team_colour": lb.get("team_colour") or "E8002D",
+                "headshot_url": lb.get("headshot_url"),
+                "path": item.get("path", ""),
+                "audio_url": audio_url,
+                "transcript": item.get("transcript"),
+            })
+            if len(radio_out) >= 15:
+                break
+
         drs_enabled = False
         sc_active = False
         for rc in self._race_control:
@@ -417,17 +587,13 @@ class LivePipelineAdapter:
                 elif "IN THIS LAP" in msg or "WITHDRAWN" in msg or "ENDING" in msg:
                     sc_active = False
 
-        circuit_id_resolved, fallback_points = _resolve_circuit_meta(
-            str(circuit.get("ShortName") or ""),
-            str(meeting.get("Name") or ""),
-        )
-        track_points_out = list(self._track_points) if self._track_points else fallback_points
-
         return {
             "source": "signalr",
             "mode": "signalr",
             "is_live": True,
             "recording": self._recording,
+            "positions_estimated": positions_estimated,
+            "telemetry_estimated": telemetry_estimated,
             "circuit_id": circuit_id_resolved,
             "session": {
                 "session_key": self.session_key or "live",
@@ -458,10 +624,11 @@ class LivePipelineAdapter:
             "track_points": track_points_out,
             "positions": positions_out,
             "leaderboard": leaderboard,
+            "session_bests": session_bests,
             "stints": stints_summary,
             "pit_lane_times": list(reversed(self._pit_lane_times))[:15],
             "race_control": list(reversed(self._race_control))[:25],
-            "team_radio": list(reversed(self._team_radio))[:15],
+            "team_radio": radio_out,
             "telemetry": telemetry_map,
             "selected_drivers": target_nums,
             "updated_utc": utc_now_iso(),

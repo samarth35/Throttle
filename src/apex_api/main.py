@@ -36,6 +36,12 @@ class LiveModeRequest(BaseModel):
     recording: bool | None = None
 
 
+class RadioTranscribeRequest(BaseModel):
+    audio_url: str
+    racing_number: str | None = None
+    tla: str | None = None
+
+
 def create_app(
     *,
     db_path: Path | None = None,
@@ -203,6 +209,68 @@ def create_app(
             session_key=req.session_key,
             recording=req.recording,
         )
+
+    @app.post("/api/v1/radio/transcribe")
+    async def transcribe_team_radio(req: RadioTranscribeRequest) -> dict[str, Any]:
+        """Transcribe a team radio clip via OpenAI Whisper when configured, else guide browser captioning."""
+        api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            return {
+                "status": "client_fallback",
+                "transcript": None,
+                "note": "No server OPENAI_API_KEY configured — use Live Browser Caption while playing or add a pit-wall note.",
+            }
+        if not req.audio_url.startswith("https://livetiming.formula1.com/"):
+            return {
+                "status": "client_fallback",
+                "transcript": None,
+                "note": "Unsupported audio origin for server transcription — use Live Browser Caption instead.",
+            }
+        try:
+            async with app.state.http.get(
+                req.audio_url,
+                timeout=aiohttp.ClientTimeout(total=12),
+            ) as audio_resp:
+                if audio_resp.status != 200:
+                    return {
+                        "status": "client_fallback",
+                        "transcript": None,
+                        "note": f"Audio fetch returned HTTP {audio_resp.status} — play clip with Live Browser Caption.",
+                    }
+                audio_bytes = await audio_resp.read()
+
+            form = aiohttp.FormData()
+            form.add_field("file", audio_bytes, filename="radio.mp3", content_type="audio/mpeg")
+            form.add_field("model", "whisper-1")
+            form.add_field("language", "en")
+            form.add_field(
+                "prompt",
+                f"Formula 1 pit-wall team radio for {req.tla or 'driver'} car {req.racing_number or ''}.",
+            )
+            async with app.state.http.post(
+                "https://api.openai.com/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                data=form,
+                timeout=aiohttp.ClientTimeout(total=20),
+            ) as tr_resp:
+                if tr_resp.status != 200:
+                    return {
+                        "status": "client_fallback",
+                        "transcript": None,
+                        "note": "Whisper API unavailable — use Live Browser Caption while playing the clip.",
+                    }
+                payload = await tr_resp.json()
+                return {
+                    "status": "ok",
+                    "transcript": str(payload.get("text") or "").strip(),
+                    "provider": "whisper",
+                }
+        except Exception:
+            return {
+                "status": "client_fallback",
+                "transcript": None,
+                "note": "Transcription timed out — play clip with Live Browser Caption or add a manual note.",
+            }
 
     @app.get("/api/v1/live/recorded-sessions")
     async def recorded_sessions() -> dict[str, Any]:

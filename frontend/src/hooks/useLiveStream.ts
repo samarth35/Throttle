@@ -140,6 +140,16 @@ export function useLiveStream() {
     });
   }, [fetchSnapshot]);
 
+  const selectTelemetryPair = useCallback((drivers: string[]) => {
+    const next = drivers.slice(0, 2);
+    setSelectedDrivers(next);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ action: 'select_telemetry', drivers: next }));
+    } else {
+      fetchSnapshot(next).catch(() => {});
+    }
+  }, [fetchSnapshot]);
+
   const setMode = useCallback(async (mode: string, circuitId?: string) => {
     const payload = { mode, ...(circuitId ? { circuit_id: circuitId } : {}) };
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -185,6 +195,7 @@ export function useLiveStream() {
     wsState,
     selectedDrivers,
     toggleDriverTelemetry,
+    selectTelemetryPair,
     setMode,
     setCircuit,
     toggleRecording,

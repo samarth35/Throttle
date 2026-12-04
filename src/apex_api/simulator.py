@@ -64,6 +64,146 @@ def _build_track_profile(points: list[list[float]]) -> tuple[list[tuple[float, f
     return pts, cum_dist, smoothed, total
 
 
+def parse_lap_or_sector_sec(raw: Any) -> float | None:
+    """Parse F1 timing strings like '17.451' or '1:25.178' into float seconds."""
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s or s == "--":
+        return None
+    try:
+        if ":" in s:
+            parts = s.split(":")
+            if len(parts) == 2:
+                return int(parts[0]) * 60.0 + float(parts[1])
+            if len(parts) == 3:
+                return int(parts[0]) * 3600.0 + int(parts[1]) * 60.0 + float(parts[2])
+        val = float(s)
+        return val if val > 0 else None
+    except ValueError:
+        return None
+
+
+def sample_track_profile(
+    pts: list[tuple[float, float]],
+    cum_dist: list[float],
+    curvatures: list[float],
+    total_dist: float,
+    frac: float,
+) -> tuple[float, float, float]:
+    """Interpolate (x, y, curvature) at normalized lap fraction [0..1)."""
+    target = (frac % 1.0) * total_dist
+    lo, hi = 0, len(cum_dist) - 1
+    while lo < hi - 1:
+        mid = (lo + hi) // 2
+        if cum_dist[mid] <= target:
+            lo = mid
+        else:
+            hi = mid
+    seg_len = max(cum_dist[hi] - cum_dist[lo], 1e-8)
+    t = max(0.0, min(1.0, (target - cum_dist[lo]) / seg_len))
+    x = pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t
+    y = pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t
+    curv = curvatures[lo] + (curvatures[hi] - curvatures[lo]) * t
+    return x, y, curv
+
+
+def compute_telemetry_from_curvature(curv: float, *, top_speed: int = 328, in_pit: bool = False, in_drs: bool = False) -> dict[str, int]:
+    """Derive calibrated speed, gear, RPM, throttle, brake, and DRS from track curvature."""
+    if in_pit:
+        return {"speed": 80, "rpm": 7200, "gear": 2, "throttle": 32, "brake": 0, "drs": 0}
+    drs_val = 12 if (in_drs and curv < 0.14) else (10 if curv < 0.14 else 0)
+    speed = int(max(72, min(352, top_speed - curv * (top_speed * 0.72) + (12 if drs_val == 12 else 0))))
+    gear = max(1, min(8, 1 + int((speed - 65) / 36)))
+    throttle = 100 if curv < 0.2 else (0 if curv > 0.5 else int(max(15, 96 - curv * 135)))
+    brake = int(min(100, (curv - 0.45) * 240)) if curv > 0.45 else 0
+    rpm = int(min(12600, 6800 + ((speed % 42) / 42.0) * 4800 + (800 if throttle == 100 else 0)))
+    return {"speed": speed, "rpm": rpm, "gear": gear, "throttle": throttle, "brake": brake, "drs": drs_val}
+
+
+def compute_session_bests(leaderboard: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute true all-session fastest S1/S2/S3, ideal lap, and speed trap rankings."""
+    sectors_out: list[dict[str, Any]] = []
+    ideal_sum = 0.0
+    ideal_complete = True
+
+    for s_idx in range(3):
+        candidates: list[tuple[float, dict[str, Any], str]] = []
+        for row in leaderboard:
+            best_list = row.get("best_sectors") or []
+            raw_val = best_list[s_idx] if s_idx < len(best_list) else None
+            if not raw_val or raw_val == "--":
+                sec_list = row.get("sectors") or []
+                raw_val = sec_list[s_idx].get("value") if s_idx < len(sec_list) else None
+            parsed = parse_lap_or_sector_sec(raw_val)
+            if parsed is not None and parsed > 5.0:
+                candidates.append((parsed, row, _fmt_sector_time(parsed)))
+
+        candidates.sort(key=lambda item: item[0])
+        if candidates:
+            best_t = candidates[0][0]
+            ideal_sum += best_t
+        else:
+            best_t = 0.0
+            ideal_complete = False
+
+        top5 = []
+        for parsed, row, formatted in candidates[:5]:
+            top5.append({
+                "racing_number": row["racing_number"],
+                "tla": row["tla"],
+                "full_name": row.get("full_name", row["tla"]),
+                "team_name": row.get("team_name", "--"),
+                "team_colour": row.get("team_colour", "E8002D"),
+                "headshot_url": row.get("headshot_url"),
+                "team_logo": row.get("team_logo"),
+                "position": row.get("position", 99),
+                "value": formatted,
+                "delta": "0.000" if parsed == best_t else f"+{(parsed - best_t):.3f}",
+            })
+        sectors_out.append({
+            "sector": s_idx + 1,
+            "best": top5[0] if top5 else None,
+            "top5": top5,
+        })
+
+    speed_traps: dict[str, list[dict[str, Any]]] = {}
+    for trap in ("ST", "FL", "I1", "I2"):
+        trap_rows: list[tuple[int, dict[str, Any]]] = []
+        for row in leaderboard:
+            bs = row.get("best_speeds") or {}
+            raw_spd = bs.get(trap) if isinstance(bs, dict) else None
+            if raw_spd is None and trap == "ST":
+                try:
+                    raw_spd = int(row.get("speed_trap") or 0)
+                except (TypeError, ValueError):
+                    raw_spd = 0
+            if isinstance(raw_spd, (int, float)) and int(raw_spd) > 0:
+                trap_rows.append((int(raw_spd), row))
+        trap_rows.sort(key=lambda item: item[0], reverse=True)
+        limit = 8 if trap == "ST" else 5
+        speed_traps[trap] = [
+            {
+                "racing_number": row["racing_number"],
+                "tla": row["tla"],
+                "full_name": row.get("full_name", row["tla"]),
+                "team_name": row.get("team_name", "--"),
+                "team_colour": row.get("team_colour", "E8002D"),
+                "headshot_url": row.get("headshot_url"),
+                "team_logo": row.get("team_logo"),
+                "position": row.get("position", 99),
+                "speed": spd,
+            }
+            for spd, row in trap_rows[:limit]
+        ]
+
+    return {
+        "sectors": sectors_out,
+        "ideal_lap": _fmt_lap_time(ideal_sum) if ideal_complete and ideal_sum > 10 else "--",
+        "speed_traps": speed_traps,
+    }
+
+
 def _fmt_lap_time(seconds: float) -> str:
     mins = int(seconds // 60)
     rem = seconds - mins * 60
@@ -441,6 +581,13 @@ class RaceSimulator:
                 "best_lap": _fmt_lap_time(drv.best_lap_sec),
                 "is_fastest_lap": abs(drv.best_lap_sec - self._best_overall_lap) < 0.002,
                 "sectors": sectors_out,
+                "best_sectors": [_fmt_sector_time(v) for v in drv.best_sectors],
+                "best_speeds": {
+                    "ST": drv.speed_trap,
+                    "FL": max(195, drv.speed_trap - 88),
+                    "I1": max(240, drv.speed_trap - 18),
+                    "I2": max(255, drv.speed_trap - 10),
+                },
                 "speed_trap": str(drv.speed_trap),
                 "compound": drv.compound,
                 "tyre_age": current_stint.get("total_laps", 1),
@@ -492,11 +639,35 @@ class RaceSimulator:
             if num in by_num:
                 telemetry_map[num] = list(by_num[num].telemetry)
 
+        session_bests = compute_session_bests(leaderboard)
+        sample_radio = []
+        for idx, (rnum, quote) in enumerate([
+            ("1", "Front grip feels mega into Turn 6, keep me updated on Verstappen's tyres."),
+            ("3", "Rear tyres are coming up to temperature nicely, push mode available."),
+            ("16", "Clipped the exit kerb at Turn 9, car balance still solid."),
+        ]):
+            entry = next((r for r in leaderboard if r["racing_number"] == rnum), None)
+            if entry:
+                sample_radio.append({
+                    "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "racing_number": rnum,
+                    "tla": entry["tla"],
+                    "full_name": entry["full_name"],
+                    "team_name": entry["team_name"],
+                    "team_colour": entry["team_colour"],
+                    "headshot_url": entry["headshot_url"],
+                    "path": f"sim_radio_{idx}.mp3",
+                    "audio_url": None,
+                    "transcript": quote,
+                })
+
         return {
             "source": "simulator",
             "mode": "simulator",
             "is_live": False,
             "recording": False,
+            "positions_estimated": False,
+            "telemetry_estimated": False,
             "circuit_id": self.circuit_id,
             "session": {
                 "session_key": f"sim_{self.circuit_id}",
@@ -516,10 +687,11 @@ class RaceSimulator:
             "track_points": c["points"],
             "positions": positions,
             "leaderboard": leaderboard,
+            "session_bests": session_bests,
             "stints": stints_summary,
             "pit_lane_times": list(reversed(self._pit_lane_times))[:15],
             "race_control": list(reversed(self._race_control))[:25],
-            "team_radio": [],
+            "team_radio": sample_radio,
             "telemetry": telemetry_map,
             "selected_drivers": target_nums,
             "updated_utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),

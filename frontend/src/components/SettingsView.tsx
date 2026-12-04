@@ -207,11 +207,9 @@ export function SettingsView({
                 value={settings.bgTheme}
                 onValueChange={(v) => onUpdateSetting('bgTheme', v as BackdropTheme)}
                 items={[
+                  { value: 'f1_velocity', label: 'F1 Velocity' },
                   { value: 'washi_papercraft', label: 'Papercraft' },
-                  { value: 'yas_twilight', label: 'Yas Twilight' },
-                  { value: 'carbon_aero', label: 'Carbon Aero' },
                   { value: 'monza_crimson', label: 'Monza Red' },
-                  { value: 'silverstone_mist', label: 'Nebula' },
                 ]}
               />
             </div>
@@ -249,8 +247,10 @@ export function SettingsView({
               style={{
                 background:
                   settings.bgTheme === 'washi_papercraft'
-                    ? `linear-gradient(135deg, #E6392E88 0%, #7B3E4B88 48%, #22223B99 100%)`
-                    : `linear-gradient(135deg, ${settings.accentColor}66 0%, #6366F155 50%, #EC489955 100%)`,
+                    ? 'linear-gradient(135deg, #E6392E88 0%, #7B3E4B88 48%, #22223B99 100%)'
+                    : settings.bgTheme === 'f1_velocity'
+                      ? 'linear-gradient(135deg, #E1060088 0%, #FF800066 48%, #22D3EE66 100%)'
+                      : `linear-gradient(135deg, ${settings.accentColor}88 0%, #E1060055 50%, #F59E0B55 100%)`,
               }}
             >
               <Glass interactive className="rounded-2xl p-4 flex items-center justify-between">

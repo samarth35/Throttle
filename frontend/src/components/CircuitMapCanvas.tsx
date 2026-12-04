@@ -182,8 +182,14 @@ export function CircuitMapCanvas({
 
         const entries = Array.from(carsRef.current.entries()).sort((a, b) => b[1].position - a[1].position);
         for (const [num, car] of entries) {
-          car.x += (car.targetX - car.x) * 0.22;
-          car.y += (car.targetY - car.y) * 0.22;
+          const jump = Math.hypot(car.targetX - car.x, car.targetY - car.y);
+          if (jump > 0.25) {
+            car.x = car.targetX;
+            car.y = car.targetY;
+          } else {
+            car.x += (car.targetX - car.x) * 0.22;
+            car.y += (car.targetY - car.y) * 0.22;
+          }
           const [cx, cy] = toPx(car.x, car.y);
           const isSelected = selectedDrivers.includes(num);
 
@@ -276,6 +282,21 @@ export function CircuitMapCanvas({
         </div>
 
         <div className="flex items-center gap-2">
+          <span
+            className={`hidden sm:inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+              snapshot?.positions_estimated
+                ? 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+                : snapshot?.source === 'simulator'
+                  ? 'border-sky-400/35 bg-sky-500/15 text-sky-200'
+                  : 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+            }`}
+          >
+            {snapshot?.positions_estimated
+              ? 'Live track sync'
+              : snapshot?.source === 'simulator'
+                ? 'Simulator'
+                : 'Live GPS'}
+          </span>
           <Button
             size="sm"
             variant="glass"

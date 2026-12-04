@@ -20,6 +20,8 @@ export interface LeaderboardEntry {
   best_lap: string;
   is_fastest_lap: boolean;
   sectors: SectorInfo[];
+  best_sectors?: string[];
+  best_speeds?: Record<string, number>;
   speed_trap: string;
   compound: string;
   tyre_age: number;
@@ -99,8 +101,51 @@ export interface RaceControlItem {
 export interface TeamRadioItem {
   utc: string;
   racing_number: string;
+  tla?: string;
+  full_name?: string;
+  team_name?: string;
+  team_colour?: string;
+  headshot_url?: string | null;
   path: string;
   audio_url?: string | null;
+  transcript?: string | null;
+}
+
+export interface SessionBestEntry {
+  racing_number: string;
+  tla: string;
+  full_name: string;
+  team_name: string;
+  team_colour: string;
+  headshot_url?: string | null;
+  team_logo?: string | null;
+  position: number;
+  value: string;
+  delta: string;
+}
+
+export interface SessionSectorBest {
+  sector: number;
+  best: SessionBestEntry | null;
+  top5: SessionBestEntry[];
+}
+
+export interface SpeedTrapEntry {
+  racing_number: string;
+  tla: string;
+  full_name: string;
+  team_name: string;
+  team_colour: string;
+  headshot_url?: string | null;
+  team_logo?: string | null;
+  position: number;
+  speed: number;
+}
+
+export interface SessionBests {
+  sectors: SessionSectorBest[];
+  ideal_lap: string;
+  speed_traps: Record<string, SpeedTrapEntry[]>;
 }
 
 export interface WeatherData {
@@ -118,6 +163,8 @@ export interface LiveSnapshot {
   mode: 'auto' | 'signalr' | 'openf1' | 'replay' | 'simulator' | string;
   is_live: boolean;
   recording: boolean;
+  positions_estimated?: boolean;
+  telemetry_estimated?: boolean;
   circuit_id: string;
   fallback_reason?: string;
   session: {
@@ -141,6 +188,7 @@ export interface LiveSnapshot {
   track_points: [number, number][];
   positions: CarPosition[];
   leaderboard: LeaderboardEntry[];
+  session_bests?: SessionBests;
   stints: DriverStints[];
   pit_lane_times: PitLaneEntry[];
   race_control: RaceControlItem[];
