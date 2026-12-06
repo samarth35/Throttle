@@ -48,7 +48,7 @@ class PreferenceSyncRequest(BaseModel):
     preferences: dict[str, Any]
 
 
-_DEFAULT_GITHUB_REPO = "samarth35/Apex-dataF1"
+_DEFAULT_GITHUB_REPO = "samarth35/Throttle"
 _PREF_SYNC_TTL_SEC = 86400
 _VERSION_CACHE_TTL_SEC = 300
 

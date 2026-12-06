@@ -65,7 +65,19 @@ jobs:
             echo "ANDROID_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
           else
-            echo "No ANDROID_KEYSTORE_BASE64 secret set; building with debug keystore."
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; generating ephemeral PKCS12 keystore."
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/release.keystore" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias throttle \
+              -storepass throttle123 \
+              -keypass throttle123 \
+              -dname "CN=THROTTLE F1, OU=Android, O=THROTTLE, C=US"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=throttle123" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=throttle" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=throttle123" >> "$GITHUB_ENV"
           fi
 
       - name: Build release APK

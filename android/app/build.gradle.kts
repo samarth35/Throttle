@@ -20,7 +20,7 @@ android {
         versionName = appVersionName
 
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://throttle-f1.vercel.app\"")
-        buildConfigField("String", "GITHUB_REPO", "\"samarth35/Apex-dataF1\"")
+        buildConfigField("String", "GITHUB_REPO", "\"samarth35/Throttle\"")
     }
 
     signingConfigs {
