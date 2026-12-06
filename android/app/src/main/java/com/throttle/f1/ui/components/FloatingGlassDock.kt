@@ -414,86 +414,55 @@ private fun FloatingTabPill(
 
     CompositionLocalProvider(LocalGlassExport provides barGlass) {
         BoxWithConstraints(
-            modifier = modifier
-                .liquidGlass(
-                    shape = CircleShape,
-                    enableLens = true,
-                    useExportedBackdrop = true,
-                )
-                .padding(4.dp),
+            modifier = modifier,
         ) {
-            val totalWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            val totalWidthPx = with(density) { (maxWidth - 8.dp).toPx() }.coerceAtLeast(1f)
             val count = tabs.size.coerceAtLeast(1)
             val tabWidthPx = totalWidthPx / count
-            val tabWidthDp = maxWidth / count
+            val tabWidthDp = (maxWidth - 8.dp) / count
+            val pillShape = remember { RoundedCornerShape(percent = 50) }
 
-            // Travelling Selection Pill
-            if (selectedIndex >= 0) {
-                val pillOffsetX = (currentPos.coerceIn(0f, (count - 1).toFloat()) * tabWidthPx).roundToInt()
-                val stretchX = 1f + (abs(animPos.velocity) * 0.03f).coerceIn(0f, 0.18f) + liftAmount * 0.06f
-                val squashY = 1f + liftAmount * 0.12f
-                val pillShape = remember { RoundedCornerShape(percent = 50) }
-                val fillTint = accent.copy(alpha = if (lowLagMode) 0.28f else 0.24f * (1f - liftAmount * 0.45f))
-
-                val pillModifier = Modifier
-                    .offset { IntOffset(pillOffsetX, 0) }
-                    .width(tabWidthDp)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        scaleX = stretchX
-                        scaleY = squashY
-                    }
-
-                val useLensPill = !lowLagMode &&
-                    appBackdrop != null &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-
-                if (useLensPill) {
-                    val pillBackdrop = remember(appBackdrop, barGlass, tabRowLayer, fillTint) {
-                        PillCompositeBackdrop(appBackdrop, barGlass, tabRowLayer) { fillTint }
-                    }
-                    Box(
-                        modifier = pillModifier.drawBackdrop(
-                            backdrop = pillBackdrop,
-                            shape = { pillShape },
-                            effects = {
-                                if (liftAmount > 0.04f) {
-                                    lens(
-                                        refractionHeight = 12.dp.toPx() * liftAmount,
-                                        refractionAmount = 14.dp.toPx() * liftAmount,
-                                        chromaticAberration = true,
-                                    )
-                                }
-                            },
-                            highlight = {
-                                if (liftAmount > 0.08f) Highlight.Default.copy(alpha = liftAmount) else null
-                            },
-                            shadow = {
-                                if (liftAmount > 0.08f) {
-                                    Shadow(
-                                        radius = 12.dp,
-                                        offset = DpOffset(0.dp, 2.dp),
-                                        color = Color.Black.copy(alpha = 0.28f * liftAmount),
-                                    )
-                                } else {
-                                    null
-                                }
-                            },
-                        )
+            // Sibling 1: Bar Glass Background (recorded into barGlass FIRST)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .liquidGlass(
+                        shape = CircleShape,
+                        enableLens = true,
+                        useExportedBackdrop = true,
                     )
-                } else {
-                    Box(
-                        modifier = pillModifier
-                            .clip(pillShape)
-                            .background(accent.copy(alpha = 0.24f), pillShape)
-                    )
-                }
+            )
+
+            // Sibling 2: Resting Flat Selection Pill (drawn behind tab icons)
+            val pillOffsetX = (currentPos.coerceIn(0f, (count - 1).toFloat()) * tabWidthPx).roundToInt()
+            val stretchX = 1f + (abs(animPos.velocity) * 0.03f).coerceIn(0f, 0.18f) + liftAmount * 0.06f
+            val squashY = 1f + liftAmount * 0.12f
+            val useLensPill = !lowLagMode &&
+                appBackdrop != null &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+            if (selectedIndex >= 0 && (!useLensPill || liftAmount <= 0.45f)) {
+                val flatAlpha = if (useLensPill) (0.24f * (1f - liftAmount * 2f)).coerceIn(0f, 0.24f) else 0.24f
+                Box(
+                    modifier = Modifier
+                        .padding(4.dp)
+                        .offset { IntOffset(pillOffsetX, 0) }
+                        .width(tabWidthDp)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = stretchX
+                            scaleY = squashY
+                        }
+                        .clip(pillShape)
+                        .background(accent.copy(alpha = flatAlpha), pillShape)
+                )
             }
 
-            // Tab Icons & Labels (recorded into tabRowLayer for lens refraction + touch/drag scrubbing)
+            // Sibling 3: Tab Icons & Labels (recorded into tabRowLayer SECOND)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(4.dp)
                     .layerBackdrop(tabRowLayer)
                     .pointerInput(count, tabWidthPx) {
                         detectTapGestures { offset ->
@@ -558,6 +527,50 @@ private fun FloatingTabPill(
                         )
                     }
                 }
+            }
+
+            // Sibling 4: Lifted Refracting Glass Selection Pill (drawn LAST after barGlass & tabRowLayer exist)
+            if (selectedIndex >= 0 && useLensPill && liftAmount > 0.04f) {
+                val fillTint = accent.copy(alpha = (0.24f * (1f - liftAmount)).coerceIn(0f, 0.24f))
+                val pillBackdrop = remember(appBackdrop, barGlass, tabRowLayer, fillTint) {
+                    PillCompositeBackdrop(appBackdrop, barGlass, tabRowLayer) { fillTint }
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(4.dp)
+                        .offset { IntOffset(pillOffsetX, 0) }
+                        .width(tabWidthDp)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = stretchX
+                            scaleY = squashY
+                        }
+                        .drawBackdrop(
+                            backdrop = pillBackdrop,
+                            shape = { pillShape },
+                            effects = {
+                                lens(
+                                    refractionHeight = 12.dp.toPx() * liftAmount,
+                                    refractionAmount = 14.dp.toPx() * liftAmount,
+                                    chromaticAberration = true,
+                                )
+                            },
+                            highlight = {
+                                if (liftAmount > 0.08f) Highlight.Default.copy(alpha = liftAmount) else null
+                            },
+                            shadow = {
+                                if (liftAmount > 0.08f) {
+                                    Shadow(
+                                        radius = 12.dp,
+                                        offset = DpOffset(0.dp, 2.dp),
+                                        color = Color.Black.copy(alpha = 0.28f * liftAmount),
+                                    )
+                                } else {
+                                    null
+                                }
+                            },
+                        )
+                )
             }
         }
     }

@@ -49,6 +49,7 @@ import com.throttle.f1.ui.components.LiquidGlassCard
 import com.throttle.f1.ui.components.RimChip
 import com.throttle.f1.ui.theme.parseHexColor
 import com.throttle.f1.updater.UpdateState
+import java.io.File
 import kotlin.math.roundToInt
 
 private val ACCENT_SWATCHES = listOf(
@@ -87,6 +88,12 @@ fun SettingsScreen(
     val clipboard = LocalClipboardManager.current
     var syncInput by remember { mutableStateOf("") }
     var serverInput by remember(prefs.serverUrl) { mutableStateOf(prefs.serverUrl) }
+    val crashFile = remember { File(context.filesDir, "last_crash.txt") }
+    var crashLog by remember {
+        mutableStateOf(
+            runCatching { if (crashFile.exists()) crashFile.readText() else null }.getOrNull()
+        )
+    }
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -132,6 +139,41 @@ fun SettingsScreen(
                 )
                 OutlinedButton(onClick = onResetPrefs) {
                     Text("Reset")
+                }
+            }
+        }
+
+        // Dismissible Last Crash Log (if captured)
+        val currentCrash = crashLog
+        if (!currentCrash.isNullOrBlank()) {
+            item {
+                LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Last Crash Log",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFF87171),
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { crashFile.delete() }
+                                    crashLog = null
+                                },
+                            ) {
+                                Text("Clear")
+                            }
+                        }
+                        Text(
+                            text = currentCrash.take(800),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                        )
+                    }
                 }
             }
         }

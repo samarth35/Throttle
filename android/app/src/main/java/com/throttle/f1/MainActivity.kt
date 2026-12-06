@@ -7,16 +7,30 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.throttle.f1.ui.ThrottleApp
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installCrashRecorder()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleDeepLink(intent)
         setContent {
             ThrottleApp(vm = viewModel)
+        }
+    }
+
+    private fun installCrashRecorder() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                File(filesDir, "last_crash.txt").writeText(
+                    "Thread: ${thread.name}\n${throwable.stackTraceToString()}"
+                )
+            }
+            previous?.uncaughtException(thread, throwable)
         }
     }
 

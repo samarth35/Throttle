@@ -83,7 +83,7 @@ internal class ShadowNode(
         val shadow = shadow() ?: return drawContent()
 
         val shadowLayer = shadowLayer
-        if (shadowLayer != null) {
+        if (shadowLayer != null && size.width > 0f && size.height > 0f) {
             val size = size
             val density: Density = this
             val layoutDirection = layoutDirection

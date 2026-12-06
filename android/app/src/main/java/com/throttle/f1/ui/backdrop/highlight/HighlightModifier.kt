@@ -102,7 +102,7 @@ internal class HighlightNode(
         drawContent()
 
         val highlightLayer = highlightLayer
-        if (highlightLayer != null) {
+        if (highlightLayer != null && size.width > 0f && size.height > 0f) {
             val size = size
             val density: Density = this
             val layoutDirection = layoutDirection

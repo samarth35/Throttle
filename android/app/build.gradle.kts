@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 10100
-val appVersionName: String = (project.findProperty("versionName") as String?) ?: "1.1.0"
+val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 10101
+val appVersionName: String = (project.findProperty("versionName") as String?) ?: "1.1.1"
 
 android {
     namespace = "com.throttle.f1"
@@ -39,8 +39,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
