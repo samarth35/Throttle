@@ -3,27 +3,31 @@ package com.throttle.f1.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,31 +36,39 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.throttle.f1.MainViewModel
+import com.throttle.f1.ui.backdrop.backdrops.layerBackdrop
+import com.throttle.f1.ui.backdrop.backdrops.rememberLayerBackdrop
 import com.throttle.f1.ui.components.CustomBackdrop
+import com.throttle.f1.ui.components.DockTabItem
+import com.throttle.f1.ui.components.FloatingDockScrollConnection
+import com.throttle.f1.ui.components.FloatingGlassDock
 import com.throttle.f1.ui.components.LiquidGlassCard
+import com.throttle.f1.ui.components.LocalAppBackdrop
 import com.throttle.f1.ui.components.RimChip
+import com.throttle.f1.ui.components.TopFadeBlur
+import com.throttle.f1.ui.components.liquidGlass
 import com.throttle.f1.ui.screens.AbuDhabiScreen
 import com.throttle.f1.ui.screens.CalendarScreen
-import com.throttle.f1.ui.screens.GridScreen
 import com.throttle.f1.ui.screens.PitWallScreen
 import com.throttle.f1.ui.screens.SettingsScreen
 import com.throttle.f1.ui.screens.StandingsScreen
 import com.throttle.f1.ui.screens.StintsScreen
 import com.throttle.f1.ui.theme.ThrottleTheme
 import com.throttle.f1.updater.UpdateState
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
-private enum class NavTab(val label: String, val icon: ImageVector) {
-    AbuDhabi("Abu Dhabi", Icons.Default.Flag),
-    PitWall("Pit Wall", Icons.Default.Speed),
-    Stints("Stints", Icons.Default.Layers),
-    Standings("Standings", Icons.Default.Groups),
-    Calendar("Calendar", Icons.Default.CalendarMonth),
-    Settings("Studio", Icons.Default.Tune),
-}
+private val DOCK_TABS = listOf(
+    DockTabItem("abudhabi", "Abu Dhabi", Icons.Rounded.Flag),
+    DockTabItem("pitwall", "Pit Wall", Icons.Rounded.Speed),
+    DockTabItem("stints", "Stints", Icons.Rounded.Layers),
+    DockTabItem("standings", "Standings", Icons.Rounded.Groups),
+    DockTabItem("calendar", "Calendar", Icons.Rounded.CalendarMonth),
+)
 
 @Composable
 fun ThrottleApp(vm: MainViewModel) {
@@ -69,32 +81,131 @@ fun ThrottleApp(vm: MainViewModel) {
     val standings by vm.standings.collectAsState()
     val calendar by vm.calendar.collectAsState()
     val gridDrivers by vm.gridDrivers.collectAsState()
+    val predictorStatus by vm.predictorStatus.collectAsState()
+    val roundResults by vm.roundResults.collectAsState()
+    val selectedDriverProfile by vm.selectedDriverProfile.collectAsState()
+    val playingRadioUrl by vm.playingRadioUrl.collectAsState()
     val updateState by vm.updateState.collectAsState()
     val syncMessage by vm.syncMessage.collectAsState()
 
-    var activeTab by remember { mutableStateOf(NavTab.AbuDhabi) }
-    var showGridInStandings by remember { mutableStateOf(false) }
+    var selectedTabIdx by remember { mutableStateOf(0) }
+    var studioOpen by remember { mutableStateOf(false) }
+
+    val appBackdrop = rememberLayerBackdrop()
+    val hazeState = remember { HazeState() }
+    val dockScrollConnection = remember { FloatingDockScrollConnection() }
 
     ThrottleTheme(prefs = prefs) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            CustomBackdrop(prefs = prefs)
+        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val listContentPadding = PaddingValues(
+            top = statusBarTop + 74.dp,
+            bottom = navBarBottom + 148.dp,
+        )
 
-            Scaffold(
-                containerColor = Color.Transparent,
-                topBar = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+        CompositionLocalProvider(LocalAppBackdrop provides appBackdrop) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(dockScrollConnection),
+            ) {
+                // Layer 1: Recorded Backdrop + Scrollable Page Content (sampled by Kyant0/backdrop & Haze)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(appBackdrop)
+                        .hazeSource(state = hazeState),
+                ) {
+                    CustomBackdrop(prefs = prefs)
+
+                    when {
+                        studioOpen -> SettingsScreen(
+                            prefs = prefs,
+                            updateState = updateState,
+                            syncMessage = syncMessage,
+                            exportedToken = vm.prefsRepo.exportSyncToken(prefs),
+                            contentPadding = listContentPadding,
+                            onUpdatePrefs = { vm.updatePreferences(it) },
+                            onResetPrefs = { vm.resetPreferences() },
+                            onImportSyncInput = { vm.importSyncInput(it) },
+                            onCheckUpdates = { vm.checkForUpdates() },
+                            onDownloadInstallUpdate = { vm.downloadAndInstallUpdate() },
+                            onInstallDownloadedApk = { vm.installReadyApk() },
+                            onSetLiveMode = { vm.setLiveMode(it) },
+                        )
+                        selectedTabIdx == 0 -> AbuDhabiScreen(
+                            dossier = dossier,
+                            snapshot = snapshot,
+                            contentPadding = listContentPadding,
+                            onLaunchPitWall = {
+                                studioOpen = false
+                                selectedTabIdx = 1
+                            },
+                            onToggleRecording = { vm.toggleRecording(it) },
+                        )
+                        selectedTabIdx == 1 -> PitWallScreen(
+                            snapshot = snapshot,
+                            circuits = circuits,
+                            selectedDrivers = selectedDrivers,
+                            playingRadioUrl = playingRadioUrl,
+                            contentPadding = listContentPadding,
+                            onToggleDriver = { vm.toggleDriverTelemetry(it) },
+                            onComparePair = { vm.selectTelemetryPair(it) },
+                            onSelectCircuit = { vm.selectCircuit(it) },
+                            onSetMode = { vm.setLiveMode(it) },
+                            onToggleRadio = { vm.toggleRadioPlayback(it) },
+                        )
+                        selectedTabIdx == 2 -> StintsScreen(
+                            snapshot = snapshot,
+                            contentPadding = listContentPadding,
+                        )
+                        selectedTabIdx == 3 -> StandingsScreen(
+                            standings = standings,
+                            gridDrivers = gridDrivers,
+                            predictorStatus = predictorStatus,
+                            selectedProfile = selectedDriverProfile,
+                            contentPadding = listContentPadding,
+                            onSelectDriverId = { vm.openDriverProfile(it) },
+                            onDismissProfile = { vm.dismissDriverProfile() },
+                        )
+                        else -> CalendarScreen(
+                            races = calendar,
+                            roundResults = roundResults,
+                            contentPadding = listContentPadding,
+                            onExpandRound = { year, round -> vm.loadRoundResults(year, round) },
+                        )
+                    }
+                }
+
+                // Layer 2: Progressive TopFadeBlur (BitChord style) + Floating Liquid Glass Top Header
+                TopFadeBlur(
+                    hazeState = hazeState,
+                    pageColor = MaterialTheme.colorScheme.background,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Box(
+                            modifier = Modifier
+                                .liquidGlass(CircleShape)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                         ) {
-                            Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(
                                     text = "THROTTLE",
                                     style = MaterialTheme.typography.titleMedium,
@@ -104,127 +215,79 @@ fun ThrottleApp(vm: MainViewModel) {
                                 Text(
                                     text = "${snapshot?.source ?: "sim"} • $wsState",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
                                 )
                             }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (activeTab == NavTab.Standings) {
-                                    RimChip(
-                                        selected = showGridInStandings,
-                                        accentColor = MaterialTheme.colorScheme.primary,
-                                        onClick = { showGridInStandings = !showGridInStandings },
-                                    ) {
-                                        Text(
-                                            text = if (showGridInStandings) "Standings" else "Grid",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                }
-                                RimChip(
-                                    selected = prefs.lowLagMode,
-                                    accentColor = Color(0xFF10B981),
-                                    onClick = {
-                                        vm.updatePreferences {
-                                            val next = !it.lowLagMode
-                                            it.copy(
-                                                lowLagMode = next,
-                                                bgMotion = if (next) false else it.bgMotion,
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Bolt,
-                                        contentDescription = "Low Lag",
-                                        tint = if (prefs.lowLagMode) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = if (prefs.lowLagMode) "Low Lag" else "Fast",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
                         }
 
-                        if (updateState is UpdateState.Available) {
-                            val avail = updateState as UpdateState.Available
-                            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "Update v${avail.info.versionName} ready",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF22D3EE),
+                        RimChip(
+                            selected = prefs.lowLagMode,
+                            accentColor = Color(0xFF10B981),
+                            onClick = {
+                                vm.updatePreferences {
+                                    val next = !it.lowLagMode
+                                    it.copy(
+                                        lowLagMode = next,
+                                        bgMotion = if (next) false else it.bgMotion,
                                     )
-                                    Button(onClick = { vm.downloadAndInstallUpdate() }) {
-                                        Text("Update Now")
-                                    }
                                 }
-                            }
-                        }
-                    }
-                },
-                bottomBar = {
-                    NavigationBar(
-                        containerColor = if (prefs.lowLagMode) Color(0xF20C101A) else Color(0xCC0A0E18),
-                    ) {
-                        NavTab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = activeTab == tab,
-                                onClick = { activeTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label, maxLines = 1) },
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = "Low Lag",
+                                tint = if (prefs.lowLagMode) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (prefs.lowLagMode) "Low Lag" else "Fast",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
-                },
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
-                    when (activeTab) {
-                        NavTab.AbuDhabi -> AbuDhabiScreen(
-                            dossier = dossier,
-                            snapshot = snapshot,
-                            onLaunchPitWall = { activeTab = NavTab.PitWall },
-                            onToggleRecording = { vm.toggleRecording(it) },
-                        )
-                        NavTab.PitWall -> PitWallScreen(
-                            snapshot = snapshot,
-                            circuits = circuits,
-                            selectedDrivers = selectedDrivers,
-                            onToggleDriver = { vm.toggleDriverTelemetry(it) },
-                        )
-                        NavTab.Stints -> StintsScreen(snapshot = snapshot)
-                        NavTab.Standings -> if (showGridInStandings) {
-                            GridScreen(drivers = gridDrivers)
-                        } else {
-                            StandingsScreen(standings = standings)
+
+                    if (updateState is UpdateState.Available) {
+                        val avail = updateState as UpdateState.Available
+                        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Update v${avail.info.versionName} ready",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF22D3EE),
+                                )
+                                Button(onClick = { vm.downloadAndInstallUpdate() }) {
+                                    Text("Update Now")
+                                }
+                            }
                         }
-                        NavTab.Calendar -> CalendarScreen(races = calendar)
-                        NavTab.Settings -> SettingsScreen(
-                            prefs = prefs,
-                            updateState = updateState,
-                            syncMessage = syncMessage,
-                            exportedToken = vm.prefsRepo.exportSyncToken(prefs),
-                            onUpdatePrefs = { vm.updatePreferences(it) },
-                            onResetPrefs = { vm.resetPreferences() },
-                            onImportSyncInput = { vm.importSyncInput(it) },
-                            onCheckUpdates = { vm.checkForUpdates() },
-                            onDownloadInstallUpdate = { vm.downloadAndInstallUpdate() },
-                            onInstallDownloadedApk = { vm.installReadyApk() },
-                            onSetLiveMode = { vm.setLiveMode(it) },
-                        )
                     }
                 }
+
+                // Layer 3: BitChord-Style Collapsible Floating Liquid Glass Dock
+                FloatingGlassDock(
+                    tabs = DOCK_TABS,
+                    selectedIndex = selectedTabIdx,
+                    studioActive = studioOpen,
+                    snapshot = snapshot,
+                    scrollConnection = dockScrollConnection,
+                    onSelectTab = { idx ->
+                        studioOpen = false
+                        selectedTabIdx = idx
+                    },
+                    onToggleStudio = {
+                        studioOpen = !studioOpen
+                    },
+                    onQuickPitWall = {
+                        studioOpen = false
+                        selectedTabIdx = 1
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }

@@ -4,9 +4,12 @@ import com.throttle.f1.data.model.AbuDhabiDossier
 import com.throttle.f1.data.model.AppVersionInfo
 import com.throttle.f1.data.model.CalendarResponse
 import com.throttle.f1.data.model.CircuitsResponse
+import com.throttle.f1.data.model.DriverProfile
 import com.throttle.f1.data.model.GridDriversResponse
 import com.throttle.f1.data.model.LiveSnapshot
+import com.throttle.f1.data.model.PredictorStatus
 import com.throttle.f1.data.model.PreferenceSyncResponse
+import com.throttle.f1.data.model.RoundResultsResponse
 import com.throttle.f1.data.model.StandingsResponse
 import com.throttle.f1.data.model.WsFrame
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +106,15 @@ class ThrottleApiClient {
 
     suspend fun getDrivers(baseUrl: String, year: Int = 2026): GridDriversResponse =
         getJson("${baseUrl.trimEnd('/')}/api/v1/drivers?year=$year")
+
+    suspend fun getDriverProfile(baseUrl: String, driverId: String): DriverProfile =
+        getJson("${baseUrl.trimEnd('/')}/api/v1/drivers/$driverId")
+
+    suspend fun getRoundResults(baseUrl: String, year: Int, round: Int): RoundResultsResponse =
+        getJson("${baseUrl.trimEnd('/')}/api/v1/calendar/$year/$round/results")
+
+    suspend fun getPredictorStatus(baseUrl: String): PredictorStatus =
+        getJson("${baseUrl.trimEnd('/')}/api/v1/predictor/status")
 
     suspend fun fetchPreferenceSyncCode(baseUrl: String, code: String): PreferenceSyncResponse =
         getJson("${baseUrl.trimEnd('/')}/api/v1/preferences/sync/${code.trim().uppercase()}")

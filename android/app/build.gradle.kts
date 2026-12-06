@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-val appVersionName: String = (project.findProperty("versionName") as String?) ?: "1.0.0"
+val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 10100
+val appVersionName: String = (project.findProperty("versionName") as String?) ?: "1.1.0"
 
 android {
     namespace = "com.throttle.f1"
@@ -94,5 +94,7 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    implementation(libs.haze)
+    implementation(libs.haze.materials)
     debugImplementation(libs.androidx.ui.tooling)
 }

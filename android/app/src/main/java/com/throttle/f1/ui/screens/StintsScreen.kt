@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.throttle.f1.data.model.LiveSnapshot
+import com.throttle.f1.ui.components.DriverAvatarBadge
 import com.throttle.f1.ui.components.LiquidGlassCard
 import com.throttle.f1.ui.components.RimChip
 import com.throttle.f1.ui.theme.parseHexColor
@@ -36,23 +38,58 @@ private fun stintColor(compound: String): Color = when (compound.uppercase()) {
 }
 
 @Composable
-fun StintsScreen(snapshot: LiveSnapshot?) {
+fun StintsScreen(
+    snapshot: LiveSnapshot?,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+) {
     val stints = snapshot?.stints ?: emptyList()
+    val pitTimes = snapshot?.pitLaneTimes ?: emptyList()
     val totalLaps = (snapshot?.session?.totalLaps ?: 58).coerceAtLeast(1)
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 14.dp),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Tyre Strategy & Stint History",
+                text = "Tyre Strategy & Pit Stops",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+        }
+
+        if (pitTimes.isNotEmpty()) {
+            item {
+                LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Recent Pit Lane Stops",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        pitTimes.take(6).forEach { pit ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${pit.tla.ifBlank { "#${pit.racingNumber}" }} • Lap ${pit.lap ?: "--"}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${pit.duration}s",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         items(stints, key = { it.racingNumber }) { driver ->
@@ -63,11 +100,22 @@ fun StintsScreen(snapshot: LiveSnapshot?) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "P${driver.position} ${driver.tla} • ${driver.teamName}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = parseHexColor(driver.teamColour),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            DriverAvatarBadge(
+                                headshotUrl = driver.headshotUrl,
+                                tla = driver.tla,
+                                teamColour = driver.teamColour,
+                                size = 28.dp,
+                            )
+                            Text(
+                                text = "P${driver.position} ${driver.tla} • ${driver.teamName}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = parseHexColor(driver.teamColour),
+                            )
+                        }
                         RimChip {
                             Text(
                                 text = "${driver.stints.size} stint(s)",
@@ -109,6 +157,6 @@ fun StintsScreen(snapshot: LiveSnapshot?) {
             }
         }
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }

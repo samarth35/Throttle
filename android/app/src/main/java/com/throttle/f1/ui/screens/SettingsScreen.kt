@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,6 +74,7 @@ fun SettingsScreen(
     updateState: UpdateState,
     syncMessage: String?,
     exportedToken: String,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     onUpdatePrefs: ((UserUiPreferences) -> UserUiPreferences) -> Unit,
     onResetPrefs: () -> Unit,
     onImportSyncInput: (String) -> Unit,
@@ -113,6 +115,7 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 14.dp),
+        contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

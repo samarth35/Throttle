@@ -3,11 +3,17 @@ package com.throttle.f1
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import com.throttle.f1.data.model.AbuDhabiDossier
 import com.throttle.f1.data.model.CalendarRace
 import com.throttle.f1.data.model.CircuitMeta
+import com.throttle.f1.data.model.DriverProfile
 import com.throttle.f1.data.model.GridDriver
 import com.throttle.f1.data.model.LiveSnapshot
+import com.throttle.f1.data.model.PredictorStatus
+import com.throttle.f1.data.model.RoundResultsResponse
 import com.throttle.f1.data.model.StandingsResponse
 import com.throttle.f1.data.network.StreamEvent
 import com.throttle.f1.data.network.ThrottleApiClient
@@ -63,10 +69,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _gridDrivers = MutableStateFlow<List<GridDriver>>(emptyList())
     val gridDrivers: StateFlow<List<GridDriver>> = _gridDrivers.asStateFlow()
 
+    private val _predictorStatus = MutableStateFlow<PredictorStatus?>(null)
+    val predictorStatus: StateFlow<PredictorStatus?> = _predictorStatus.asStateFlow()
+
+    private val _roundResults = MutableStateFlow<Map<Int, RoundResultsResponse>>(emptyMap())
+    val roundResults: StateFlow<Map<Int, RoundResultsResponse>> = _roundResults.asStateFlow()
+
+    private val _selectedDriverProfile = MutableStateFlow<DriverProfile?>(null)
+    val selectedDriverProfile: StateFlow<DriverProfile?> = _selectedDriverProfile.asStateFlow()
+
+    private val _playingRadioUrl = MutableStateFlow<String?>(null)
+    val playingRadioUrl: StateFlow<String?> = _playingRadioUrl.asStateFlow()
+
     private val _syncMessage = MutableStateFlow<String?>(null)
     val syncMessage: StateFlow<String?> = _syncMessage.asStateFlow()
 
     private var streamJob: Job? = null
+
+    private val radioPlayer: ExoPlayer by lazy {
+        ExoPlayer.Builder(application).build().apply {
+            addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
+                        _playingRadioUrl.value = null
+                    }
+                }
+            })
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -121,6 +151,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { apiClient.getStandings(baseUrl) }.onSuccess { _standings.value = it }
             runCatching { apiClient.getCalendar(baseUrl) }.onSuccess { _calendar.value = it.races }
             runCatching { apiClient.getDrivers(baseUrl) }.onSuccess { _gridDrivers.value = it.drivers }
+            runCatching { apiClient.getPredictorStatus(baseUrl) }.onSuccess { _predictorStatus.value = it }
         }
     }
 
@@ -138,10 +169,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectTelemetryPair(drivers: List<String>) {
+        val next = drivers.take(2)
+        _selectedDrivers.value = next
+        viewModelScope.launch {
+            runCatching { apiClient.getSnapshot(preferences.value.serverUrl, next) }
+                .onSuccess { _snapshot.value = it }
+        }
+    }
+
     fun setLiveMode(mode: String) {
         viewModelScope.launch {
             runCatching { apiClient.setLiveMode(preferences.value.serverUrl, mode = mode) }
                 .onSuccess { _snapshot.value = it }
+        }
+    }
+
+    fun selectCircuit(circuitId: String) {
+        viewModelScope.launch {
+            runCatching {
+                apiClient.setLiveMode(preferences.value.serverUrl, mode = "simulator", circuitId = circuitId)
+            }.onSuccess { _snapshot.value = it }
         }
     }
 
@@ -150,6 +198,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { apiClient.setLiveMode(preferences.value.serverUrl, recording = enabled) }
                 .onSuccess { _snapshot.value = it }
         }
+    }
+
+    fun loadRoundResults(year: Int, round: Int) {
+        if (_roundResults.value.containsKey(round)) return
+        viewModelScope.launch {
+            runCatching { apiClient.getRoundResults(preferences.value.serverUrl, year, round) }
+                .onSuccess { res ->
+                    _roundResults.value = _roundResults.value + (round to res)
+                }
+        }
+    }
+
+    fun openDriverProfile(driverId: String) {
+        if (driverId.isBlank()) return
+        viewModelScope.launch {
+            runCatching { apiClient.getDriverProfile(preferences.value.serverUrl, driverId) }
+                .onSuccess { _selectedDriverProfile.value = it }
+        }
+    }
+
+    fun dismissDriverProfile() {
+        _selectedDriverProfile.value = null
+    }
+
+    fun toggleRadioPlayback(audioUrl: String?) {
+        if (audioUrl.isNullOrBlank()) return
+        if (_playingRadioUrl.value == audioUrl) {
+            radioPlayer.stop()
+            _playingRadioUrl.value = null
+            return
+        }
+        _playingRadioUrl.value = audioUrl
+        radioPlayer.setMediaItem(MediaItem.fromUri(audioUrl))
+        radioPlayer.prepare()
+        radioPlayer.play()
     }
 
     fun updatePreferences(transform: (UserUiPreferences) -> UserUiPreferences) {
@@ -209,5 +292,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (st is UpdateState.ReadyToInstall) {
             updater.launchPackageInstaller(st.apkFile)
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { radioPlayer.release() }
     }
 }

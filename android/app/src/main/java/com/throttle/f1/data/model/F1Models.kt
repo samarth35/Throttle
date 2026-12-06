@@ -27,6 +27,8 @@ data class LeaderboardEntry(
     @SerialName("best_lap") val bestLap: String = "",
     @SerialName("is_fastest_lap") val isFastestLap: Boolean = false,
     val sectors: List<SectorInfo> = emptyList(),
+    @SerialName("best_sectors") val bestSectors: List<String> = emptyList(),
+    @SerialName("best_speeds") val bestSpeeds: Map<String, Int> = emptyMap(),
     @SerialName("speed_trap") val speedTrap: String = "",
     val compound: String = "UNKNOWN",
     @SerialName("tyre_age") val tyreAge: Int = 0,
@@ -171,6 +173,7 @@ data class LiveSnapshot(
     @SerialName("track_points") val trackPoints: List<List<Double>> = emptyList(),
     val positions: List<CarPosition> = emptyList(),
     val leaderboard: List<LeaderboardEntry> = emptyList(),
+    @SerialName("session_bests") val sessionBests: SessionBests? = null,
     val stints: List<DriverStints> = emptyList(),
     @SerialName("pit_lane_times") val pitLaneTimes: List<PitLaneEntry> = emptyList(),
     @SerialName("race_control") val raceControl: List<RaceControlItem> = emptyList(),
@@ -360,6 +363,130 @@ data class AppVersionInfo(
 data class PreferenceSyncResponse(
     val code: String = "",
     val preferences: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
+)
+
+@Serializable
+data class SessionBestEntry(
+    @SerialName("racing_number") val racingNumber: String = "",
+    val tla: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    @SerialName("team_name") val teamName: String = "",
+    @SerialName("team_colour") val teamColour: String = "#E10600",
+    @SerialName("headshot_url") val headshotUrl: String? = null,
+    @SerialName("team_logo") val teamLogo: String? = null,
+    val position: Int = 0,
+    val value: String = "",
+    val delta: String = "",
+)
+
+@Serializable
+data class SessionSectorBest(
+    val sector: Int = 1,
+    val best: SessionBestEntry? = null,
+    val top5: List<SessionBestEntry> = emptyList(),
+)
+
+@Serializable
+data class SpeedTrapEntry(
+    @SerialName("racing_number") val racingNumber: String = "",
+    val tla: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    @SerialName("team_name") val teamName: String = "",
+    @SerialName("team_colour") val teamColour: String = "#E10600",
+    @SerialName("headshot_url") val headshotUrl: String? = null,
+    @SerialName("team_logo") val teamLogo: String? = null,
+    val position: Int = 0,
+    val speed: Int = 0,
+)
+
+@Serializable
+data class SessionBests(
+    val sectors: List<SessionSectorBest> = emptyList(),
+    @SerialName("ideal_lap") val idealLap: String = "",
+    @SerialName("speed_traps") val speedTraps: Map<String, List<SpeedTrapEntry>> = emptyMap(),
+)
+
+@Serializable
+data class PlannedModel(
+    val id: String = "",
+    val name: String = "",
+    val description: String = "",
+    val status: String = "planned",
+)
+
+@Serializable
+data class PredictorStatus(
+    val status: String = "",
+    @SerialName("db_path") val dbPath: String = "",
+    @SerialName("captured_sessions") val capturedSessions: Int = 0,
+    val rows: Map<String, Int> = emptyMap(),
+    @SerialName("planned_models") val plannedModels: List<PlannedModel> = emptyList(),
+)
+
+@Serializable
+data class DriverProfileInfo(
+    @SerialName("ergast_id") val ergastId: String = "",
+    val tla: String = "",
+    @SerialName("first_name") val firstName: String = "",
+    @SerialName("last_name") val lastName: String = "",
+    val number: Int = 0,
+    val team: String = "",
+    @SerialName("team_colour") val teamColour: String = "#E10600",
+    @SerialName("headshot_url") val headshotUrl: String? = null,
+    @SerialName("team_logo") val teamLogo: String? = null,
+    val flag: String = "",
+    val championships: Int = 0,
+    val nationality: String = "",
+    @SerialName("date_of_birth") val dateOfBirth: String? = null,
+)
+
+@Serializable
+data class DriverCareerStats(
+    @SerialName("race_wins") val raceWins: Int = 0,
+    val poles: Int = 0,
+    val championships: Int = 0,
+)
+
+@Serializable
+data class DriverSeasonStats(
+    val year: Int = 2026,
+    val points: Double = 0.0,
+    val position: Int? = null,
+    val wins: Int = 0,
+)
+
+@Serializable
+data class DriverProfile(
+    val driver: DriverProfileInfo = DriverProfileInfo(),
+    val career: DriverCareerStats = DriverCareerStats(),
+    val season: DriverSeasonStats = DriverSeasonStats(),
+)
+
+@Serializable
+data class RaceResultEntry(
+    val position: Int = 0,
+    val grid: Int = 0,
+    val number: String = "",
+    val code: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    @SerialName("team_name") val teamName: String = "",
+    @SerialName("team_colour") val teamColour: String = "#E10600",
+    val laps: Int = 0,
+    val status: String = "",
+    val time: String = "",
+    val points: Double = 0.0,
+    @SerialName("fastest_lap") val fastestLap: String? = null,
+)
+
+@Serializable
+data class RoundResultsResponse(
+    val year: Int = 2026,
+    val round: Int = 0,
+    val source: String = "",
+    @SerialName("race_name") val raceName: String = "",
+    val date: String = "",
+    @SerialName("circuit_name") val circuitName: String = "",
+    val race: List<RaceResultEntry> = emptyList(),
 )
 
 @Serializable
