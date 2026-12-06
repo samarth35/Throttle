@@ -103,89 +103,90 @@ fun ThrottleApp(vm: MainViewModel) {
             bottom = navBarBottom + 148.dp,
         )
 
-        CompositionLocalProvider(LocalAppBackdrop provides appBackdrop) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(dockScrollConnection),
+        ) {
+            // Layer 1: Recorded Backdrop + Scrollable Screens (must NOT hold LocalAppBackdrop to prevent recursion)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .nestedScroll(dockScrollConnection),
+                    .layerBackdrop(appBackdrop)
+                    .hazeSource(state = hazeState),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .layerBackdrop(appBackdrop)
-                        .hazeSource(state = hazeState),
-                ) {
-                    CustomBackdrop(prefs = prefs)
+                CustomBackdrop(prefs = prefs)
 
-                    when {
-                        studioOpen -> SettingsScreen(
-                            prefs = prefs,
-                            updateState = updateState,
-                            syncMessage = syncMessage,
-                            exportedToken = vm.prefsRepo.exportSyncToken(prefs),
-                            contentPadding = listContentPadding,
-                            onUpdatePrefs = { vm.updatePreferences(it) },
-                            onResetPrefs = { vm.resetPreferences() },
-                            onImportSyncInput = { vm.importSyncInput(it) },
-                            onCheckUpdates = { vm.checkForUpdates() },
-                            onDownloadInstallUpdate = { vm.downloadAndInstallUpdate() },
-                            onInstallDownloadedApk = { vm.installReadyApk() },
-                        )
-                        selectedTabIdx == 0 -> HomeScreen(
-                            calendar = calendar,
-                            standings = standings,
-                            gridDrivers = gridDrivers,
-                            dossier = dossier,
-                            snapshot = snapshot,
-                            contentPadding = listContentPadding,
-                            onLaunchPitWall = {
-                                studioOpen = false
-                                selectedTabIdx = 1
-                            },
-                            onNavigateTab = { idx ->
-                                studioOpen = false
-                                selectedTabIdx = idx.coerceIn(0, DOCK_TABS.lastIndex)
-                            },
-                            onOpenDriverProfile = { driverId ->
-                                studioOpen = false
-                                selectedTabIdx = 3
-                                vm.openDriverProfile(driverId)
-                            },
-                        )
-                        selectedTabIdx == 1 -> PitWallScreen(
-                            snapshot = snapshot,
-                            circuits = circuits,
-                            selectedDrivers = selectedDrivers,
-                            playingRadioUrl = playingRadioUrl,
-                            contentPadding = listContentPadding,
-                            onToggleDriver = { vm.toggleDriverTelemetry(it) },
-                            onToggleRadio = { vm.toggleRadioPlayback(it) },
-                        )
-                        selectedTabIdx == 2 -> InsightsScreen(
-                            snapshot = snapshot,
-                            selectedDrivers = selectedDrivers,
-                            contentPadding = listContentPadding,
-                            onComparePair = { vm.selectTelemetryPair(it) },
-                        )
-                        selectedTabIdx == 3 -> StandingsScreen(
-                            standings = standings,
-                            gridDrivers = gridDrivers,
-                            predictorStatus = predictorStatus,
-                            selectedProfile = selectedDriverProfile,
-                            contentPadding = listContentPadding,
-                            onSelectDriverId = { vm.openDriverProfile(it) },
-                            onDismissProfile = { vm.dismissDriverProfile() },
-                        )
-                        else -> CalendarScreen(
-                            races = calendar,
-                            roundResults = roundResults,
-                            contentPadding = listContentPadding,
-                            onExpandRound = { year, round -> vm.loadRoundResults(year, round) },
-                        )
-                    }
+                when {
+                    studioOpen -> SettingsScreen(
+                        prefs = prefs,
+                        updateState = updateState,
+                        syncMessage = syncMessage,
+                        exportedToken = vm.prefsRepo.exportSyncToken(prefs),
+                        contentPadding = listContentPadding,
+                        onUpdatePrefs = { vm.updatePreferences(it) },
+                        onResetPrefs = { vm.resetPreferences() },
+                        onImportSyncInput = { vm.importSyncInput(it) },
+                        onCheckUpdates = { vm.checkForUpdates() },
+                        onDownloadInstallUpdate = { vm.downloadAndInstallUpdate() },
+                        onInstallDownloadedApk = { vm.installReadyApk() },
+                    )
+                    selectedTabIdx == 0 -> HomeScreen(
+                        calendar = calendar,
+                        standings = standings,
+                        gridDrivers = gridDrivers,
+                        dossier = dossier,
+                        snapshot = snapshot,
+                        contentPadding = listContentPadding,
+                        onLaunchPitWall = {
+                            studioOpen = false
+                            selectedTabIdx = 1
+                        },
+                        onNavigateTab = { idx ->
+                            studioOpen = false
+                            selectedTabIdx = idx.coerceIn(0, DOCK_TABS.lastIndex)
+                        },
+                        onOpenDriverProfile = { driverId ->
+                            studioOpen = false
+                            selectedTabIdx = 3
+                            vm.openDriverProfile(driverId)
+                        },
+                    )
+                    selectedTabIdx == 1 -> PitWallScreen(
+                        snapshot = snapshot,
+                        circuits = circuits,
+                        selectedDrivers = selectedDrivers,
+                        playingRadioUrl = playingRadioUrl,
+                        contentPadding = listContentPadding,
+                        onToggleDriver = { vm.toggleDriverTelemetry(it) },
+                        onToggleRadio = { vm.toggleRadioPlayback(it) },
+                    )
+                    selectedTabIdx == 2 -> InsightsScreen(
+                        snapshot = snapshot,
+                        selectedDrivers = selectedDrivers,
+                        contentPadding = listContentPadding,
+                        onComparePair = { vm.selectTelemetryPair(it) },
+                    )
+                    selectedTabIdx == 3 -> StandingsScreen(
+                        standings = standings,
+                        gridDrivers = gridDrivers,
+                        predictorStatus = predictorStatus,
+                        selectedProfile = selectedDriverProfile,
+                        contentPadding = listContentPadding,
+                        onSelectDriverId = { vm.openDriverProfile(it) },
+                        onDismissProfile = { vm.dismissDriverProfile() },
+                    )
+                    else -> CalendarScreen(
+                        races = calendar,
+                        roundResults = roundResults,
+                        contentPadding = listContentPadding,
+                        onExpandRound = { year, round -> vm.loadRoundResults(year, round) },
+                    )
                 }
+            }
 
-                // Progressive TopFadeBlur + Floating Header Pill
+            // Layer 2 & 3: Floating Overlays ONLY receive LocalAppBackdrop so they refract Layer 1 safely
+            CompositionLocalProvider(LocalAppBackdrop provides appBackdrop) {
                 TopFadeBlur(
                     hazeState = hazeState,
                     pageColor = MaterialTheme.colorScheme.background,
@@ -276,7 +277,6 @@ fun ThrottleApp(vm: MainViewModel) {
                     }
                 }
 
-                // BitChord-Style Collapsible Floating Liquid Glass Dock
                 FloatingGlassDock(
                     tabs = DOCK_TABS,
                     selectedIndex = selectedTabIdx,

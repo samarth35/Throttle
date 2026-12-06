@@ -112,7 +112,7 @@ fun CalendarScreen(
                             )
                             race.sessions.forEach { s ->
                                 Text(
-                                    text = "• ${s.name}: ${s.datetime}",
+                                    text = "• ${s.name}: ${formatLocalSessionTime(s.datetime)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )

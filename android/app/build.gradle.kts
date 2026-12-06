@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 10200
-val appVersionName: String = (project.findProperty("versionName") as String?) ?: "1.2.0"
+val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 10201
+val appVersionName: String = (project.findProperty("versionName") as String?) ?: "1.2.1"
 
 android {
     namespace = "com.throttle.f1"

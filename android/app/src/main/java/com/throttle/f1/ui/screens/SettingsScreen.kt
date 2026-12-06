@@ -2,6 +2,7 @@ package com.throttle.f1.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -52,7 +54,10 @@ import com.throttle.f1.data.prefs.UserUiPreferences
 import com.throttle.f1.ui.components.ColorWheelPicker
 import com.throttle.f1.ui.components.LiquidGlassCard
 import com.throttle.f1.ui.components.RimChip
-import com.throttle.f1.ui.components.liquidGlass
+import com.throttle.f1.ui.components.computeBalancedGlassTint
+import com.throttle.f1.ui.components.computeGlassBorderColor
+import com.throttle.f1.ui.components.liquidGlassRim
+import com.throttle.f1.ui.theme.isLightAppearance
 import com.throttle.f1.ui.theme.parseHexColor
 import com.throttle.f1.updater.UpdateState
 import java.io.File
@@ -294,25 +299,37 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
 
-                    // Live Glass Preview over contrast stripes so user sees exact whitening/darkening
+                    // Live Glass Preview over blurred orbs (non-recursive so it never samples appBackdrop)
+                    val isLight = isLightAppearance(prefs)
+                    val previewTint = computeBalancedGlassTint(prefs, isLight)
+                    val previewBorder = computeGlassBorderColor(prefs, isLight)
+                    val previewShape = RoundedCornerShape(14.dp)
+                    val orbBlur = if (prefs.hazeEnabled && !prefs.lowLagMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.blur((prefs.hazeBlurDp * 0.45f).dp)
+                    } else {
+                        Modifier
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(74.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF0B0E16)),
+                            .background(if (isLight) Color(0xFFE7ECF5) else Color(0xFF0B0E16)),
                         contentAlignment = Alignment.Center,
                     ) {
                         val accent = parseHexColor(prefs.accentColor)
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawCircle(accent.copy(alpha = 0.75f), radius = 38.dp.toPx(), center = Offset(size.width * 0.2f, size.height * 0.5f))
-                            drawCircle(Color(0xFF22D3EE).copy(alpha = 0.65f), radius = 32.dp.toPx(), center = Offset(size.width * 0.78f, size.height * 0.5f))
+                        Canvas(modifier = Modifier.fillMaxSize().then(orbBlur)) {
+                            drawCircle(accent.copy(alpha = 0.85f), radius = 38.dp.toPx(), center = Offset(size.width * 0.2f, size.height * 0.5f))
+                            drawCircle(Color(0xFF22D3EE).copy(alpha = 0.75f), radius = 32.dp.toPx(), center = Offset(size.width * 0.78f, size.height * 0.5f))
                         }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.88f)
                                 .height(46.dp)
-                                .liquidGlass(RoundedCornerShape(14.dp)),
+                                .clip(previewShape)
+                                .background(previewTint, previewShape)
+                                .liquidGlassRim(previewShape)
+                                .border(0.85.dp, previewBorder, previewShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(

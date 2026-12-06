@@ -54,6 +54,19 @@ import com.throttle.f1.ui.components.TeamLogoBadge
 import com.throttle.f1.ui.theme.parseHexColor
 import kotlinx.coroutines.delay
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val LOCAL_TIME_FMT = DateTimeFormatter.ofPattern("EEE dd MMM • hh:mm a z", Locale.getDefault())
+
+fun formatLocalSessionTime(isoUtc: String): String = runCatching {
+    Instant.parse(isoUtc)
+        .atZone(ZoneId.systemDefault())
+        .format(LOCAL_TIME_FMT)
+}.getOrElse {
+    isoUtc.replace("T", " ").removeSuffix("Z") + " UTC"
+}
 
 @Composable
 fun HomeScreen(
@@ -436,7 +449,7 @@ fun HomeScreen(
                             )
                         }
                         Text(
-                            text = s.datetime.replace("T", " ").removeSuffix("Z") + " UTC",
+                            text = formatLocalSessionTime(s.datetime),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
