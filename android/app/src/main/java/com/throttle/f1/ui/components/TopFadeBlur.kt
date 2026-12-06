@@ -24,7 +24,6 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 
 private val FADE_RUN = 18.dp
-private val BLUR_MAX = 24.dp
 private const val FOOT_FADE_START = 0.6f
 private const val FOOT_FADE_STOPS = 8
 
@@ -37,8 +36,8 @@ private val FootFade = Brush.verticalGradient(
 )
 
 /**
- * BitChord's progressive top scroll-edge blur: whatever scrolls under the status bar & floating
- * header is frosted cleanly with a third-resolution Haze pass and eased out at the bottom.
+ * Progressive scroll-edge blur under the status bar & top floating controls,
+ * customizable via Studio Haze blur & toggle settings.
  */
 @OptIn(ExperimentalHazeApi::class)
 @Composable
@@ -47,9 +46,11 @@ fun TopFadeBlur(
     pageColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    if (LocalUiPrefs.current.lowLagMode) return
+    val prefs = LocalUiPrefs.current
+    if (prefs.lowLagMode || !prefs.hazeEnabled) return
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val blurDp = prefs.hazeBlurDp.coerceIn(4f, 32f).dp
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -62,7 +63,7 @@ fun TopFadeBlur(
             .hazeEffect(state = hazeState) {
                 backgroundColor = pageColor
                 tints = emptyList()
-                blurRadius = BLUR_MAX
+                blurRadius = blurDp
                 noiseFactor = 0f
                 inputScale = HazeInputScale.Fixed(0.33f)
                 progressive = HazeProgressive.verticalGradient(

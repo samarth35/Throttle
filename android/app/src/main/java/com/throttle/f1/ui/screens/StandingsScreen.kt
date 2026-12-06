@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.throttle.f1.data.model.DriverProfile
 import com.throttle.f1.data.model.GridDriver
@@ -35,6 +36,7 @@ import com.throttle.f1.data.model.PredictorStatus
 import com.throttle.f1.data.model.StandingsResponse
 import com.throttle.f1.ui.components.DriverAvatarBadge
 import com.throttle.f1.ui.components.LiquidGlassCard
+import com.throttle.f1.ui.components.NationalityBadge
 import com.throttle.f1.ui.components.RimChip
 import com.throttle.f1.ui.components.TeamLogoBadge
 import com.throttle.f1.ui.theme.parseHexColor
@@ -53,47 +55,110 @@ fun StandingsScreen(
     var mode by remember { mutableStateOf("drivers") }
 
     if (selectedProfile != null) {
-        ModalBottomSheet(onDismissRequest = onDismissProfile) {
+        val teamColor = parseHexColor(selectedProfile.driver.teamColour)
+        ModalBottomSheet(
+            onDismissRequest = onDismissProfile,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                // Full-Size Editorial Hero Card inside Bottom Sheet
+                LiquidGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentTint = teamColor,
                 ) {
-                    DriverAvatarBadge(
-                        headshotUrl = selectedProfile.driver.headshotUrl,
-                        tla = selectedProfile.driver.tla,
-                        teamColour = selectedProfile.driver.teamColour,
-                        size = 56.dp,
-                    )
-                    Column {
-                        Text(
-                            text = "${selectedProfile.driver.flag} ${selectedProfile.driver.firstName} ${selectedProfile.driver.lastName} (#${selectedProfile.driver.number})",
-                            style = MaterialTheme.typography.titleMedium,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        DriverAvatarBadge(
+                            headshotUrl = selectedProfile.driver.headshotUrl,
+                            tla = selectedProfile.driver.tla,
+                            teamColour = selectedProfile.driver.teamColour,
+                            size = 86.dp,
                         )
-                        Text(
-                            text = "${selectedProfile.driver.team} • ${selectedProfile.driver.nationality}",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "#${selectedProfile.driver.number}",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = teamColor,
+                                )
+                                TeamLogoBadge(
+                                    logoUrl = selectedProfile.driver.teamLogo,
+                                    teamColour = selectedProfile.driver.teamColour,
+                                    size = 24.dp,
+                                )
+                            }
+                            Text(
+                                text = "${selectedProfile.driver.firstName} ${selectedProfile.driver.lastName}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = selectedProfile.driver.team,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            NationalityBadge(
+                                nationality = selectedProfile.driver.nationality.ifBlank { selectedProfile.driver.flag },
+                            )
+                        }
                     }
                 }
+
+                // Career Stat Tiles
+                Text(
+                    text = "Career Record",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Career Wins: ${selectedProfile.career.raceWins}", style = MaterialTheme.typography.labelSmall)
-                    Text("Poles: ${selectedProfile.career.poles}", style = MaterialTheme.typography.labelSmall)
-                    Text("Titles: ${selectedProfile.career.championships}", style = MaterialTheme.typography.labelSmall)
+                    ProfileStatBox("WINS", "${selectedProfile.career.raceWins}", Modifier.weight(1f))
+                    ProfileStatBox("POLES", "${selectedProfile.career.poles}", Modifier.weight(1f))
+                    ProfileStatBox("TITLES", "${selectedProfile.career.championships}", Modifier.weight(1f))
                 }
+
+                // Current Season Stat Tiles
                 Text(
-                    text = "${selectedProfile.season.year} Season: P${selectedProfile.season.position ?: "--"} • ${selectedProfile.season.points.toInt()} pts • ${selectedProfile.season.wins} wins",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "${selectedProfile.season.year} Season",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ProfileStatBox("STANDINGS", "P${selectedProfile.season.position ?: "--"}", Modifier.weight(1f))
+                    ProfileStatBox("POINTS", "${selectedProfile.season.points.toInt()}", Modifier.weight(1f))
+                    ProfileStatBox("WINS", "${selectedProfile.season.wins}", Modifier.weight(1f))
+                }
+
+                selectedProfile.driver.dateOfBirth?.let { dob ->
+                    Text(
+                        text = "Date of Birth: $dob",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -108,8 +173,8 @@ fun StandingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "${standings?.season ?: 2026} Championship & Grid",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "${standings?.season ?: 2026} Championship",
+                    style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,10 +227,10 @@ fun StandingsScreen(
                                     headshotUrl = d.headshotUrl,
                                     tla = d.code,
                                     teamColour = d.teamColour,
-                                    size = 34.dp,
+                                    size = 38.dp,
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Column {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         text = "${d.fullName} (${d.code})",
                                         style = MaterialTheme.typography.titleMedium,
@@ -173,20 +238,17 @@ fun StandingsScreen(
                                     )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        TeamLogoBadge(logoUrl = d.teamLogo, teamColour = d.teamColour, size = 14.dp)
-                                        Text(
-                                            text = "${d.teamName} • ${d.wins} wins",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                        )
+                                        TeamLogoBadge(logoUrl = d.teamLogo, teamColour = d.teamColour, size = 16.dp)
+                                        NationalityBadge(nationality = d.nationality, label = d.teamName)
                                     }
                                 }
                             }
                             Text(
                                 text = "${d.points.toInt()} pts",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -201,7 +263,7 @@ fun StandingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "P${c.position}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -210,29 +272,26 @@ fun StandingsScreen(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .size(4.dp, 24.dp)
+                                        .size(4.dp, 28.dp)
                                         .clip(CircleShape)
                                         .background(parseHexColor(c.teamColour))
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                TeamLogoBadge(logoUrl = c.teamLogo, teamColour = c.teamColour, size = 24.dp)
+                                TeamLogoBadge(logoUrl = c.teamLogo, teamColour = c.teamColour, size = 26.dp)
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Column {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         text = c.name,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    Text(
-                                        text = "${c.nationality} • ${c.wins} wins",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                    )
+                                    NationalityBadge(nationality = c.nationality, label = "${c.wins} wins")
                                 }
                             }
                             Text(
                                 text = "${c.points.toInt()} pts",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
@@ -258,7 +317,7 @@ fun StandingsScreen(
                                     Text(
                                         text = "• ${m.name} (${m.status}): ${m.description}",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -276,30 +335,33 @@ fun StandingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 DriverAvatarBadge(
                                     headshotUrl = driver.headshotUrl,
                                     tla = driver.tla,
                                     teamColour = driver.teamColour,
-                                    size = 34.dp,
+                                    size = 38.dp,
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Column {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
-                                        text = "${driver.flag} ${driver.firstName} ${driver.lastName} (#${driver.number})",
+                                        text = "${driver.firstName} ${driver.lastName} (#${driver.number})",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    Text(
-                                        text = "${driver.team} • ${driver.championships}x WDC",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        TeamLogoBadge(logoUrl = driver.teamLogo, teamColour = driver.teamColour, size = 15.dp)
+                                        NationalityBadge(nationality = driver.flag, label = "${driver.team} • ${driver.championships}x WDC")
+                                    }
                                 }
                             }
                             Text(
                                 text = driver.tla,
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = parseHexColor(driver.teamColour),
                             )
                         }
@@ -309,5 +371,27 @@ fun StandingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun ProfileStatBox(label: String, value: String, modifier: Modifier = Modifier) {
+    LiquidGlassCard(modifier = modifier, contentPadding = 12.dp) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

@@ -58,7 +58,7 @@ GRID_2026: list[dict] = [
         "number": 12,
         "team": "Mercedes",
         "flag": "IT",
-        "championships": 0,
+        "championships": 1,
         "headshot_url": "https://media.formula1.com/d_driver_fallback_image.png/content/dam/fom-website/drivers/K/ANDANT01_Kimi_Antonelli/andant01.png.transform/1col/image.png",
     },
     {

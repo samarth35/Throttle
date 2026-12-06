@@ -20,7 +20,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -51,21 +51,21 @@ import com.throttle.f1.ui.components.LocalAppBackdrop
 import com.throttle.f1.ui.components.RimChip
 import com.throttle.f1.ui.components.TopFadeBlur
 import com.throttle.f1.ui.components.liquidGlass
-import com.throttle.f1.ui.screens.AbuDhabiScreen
+import com.throttle.f1.ui.screens.HomeScreen
 import com.throttle.f1.ui.screens.CalendarScreen
+import com.throttle.f1.ui.screens.InsightsScreen
 import com.throttle.f1.ui.screens.PitWallScreen
 import com.throttle.f1.ui.screens.SettingsScreen
 import com.throttle.f1.ui.screens.StandingsScreen
-import com.throttle.f1.ui.screens.StintsScreen
 import com.throttle.f1.ui.theme.ThrottleTheme
 import com.throttle.f1.updater.UpdateState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
 private val DOCK_TABS = listOf(
-    DockTabItem("abudhabi", "Abu Dhabi", Icons.Rounded.Flag),
+    DockTabItem("home", "Home", Icons.Rounded.Flag),
     DockTabItem("pitwall", "Pit Wall", Icons.Rounded.Speed),
-    DockTabItem("stints", "Stints", Icons.Rounded.Layers),
+    DockTabItem("insights", "Insights", Icons.Rounded.Insights),
     DockTabItem("standings", "Standings", Icons.Rounded.Groups),
     DockTabItem("calendar", "Calendar", Icons.Rounded.CalendarMonth),
 )
@@ -109,7 +109,6 @@ fun ThrottleApp(vm: MainViewModel) {
                     .fillMaxSize()
                     .nestedScroll(dockScrollConnection),
             ) {
-                // Layer 1: Recorded Backdrop + Scrollable Page Content (sampled by Kyant0/backdrop & Haze)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -131,9 +130,11 @@ fun ThrottleApp(vm: MainViewModel) {
                             onCheckUpdates = { vm.checkForUpdates() },
                             onDownloadInstallUpdate = { vm.downloadAndInstallUpdate() },
                             onInstallDownloadedApk = { vm.installReadyApk() },
-                            onSetLiveMode = { vm.setLiveMode(it) },
                         )
-                        selectedTabIdx == 0 -> AbuDhabiScreen(
+                        selectedTabIdx == 0 -> HomeScreen(
+                            calendar = calendar,
+                            standings = standings,
+                            gridDrivers = gridDrivers,
                             dossier = dossier,
                             snapshot = snapshot,
                             contentPadding = listContentPadding,
@@ -141,7 +142,15 @@ fun ThrottleApp(vm: MainViewModel) {
                                 studioOpen = false
                                 selectedTabIdx = 1
                             },
-                            onToggleRecording = { vm.toggleRecording(it) },
+                            onNavigateTab = { idx ->
+                                studioOpen = false
+                                selectedTabIdx = idx.coerceIn(0, DOCK_TABS.lastIndex)
+                            },
+                            onOpenDriverProfile = { driverId ->
+                                studioOpen = false
+                                selectedTabIdx = 3
+                                vm.openDriverProfile(driverId)
+                            },
                         )
                         selectedTabIdx == 1 -> PitWallScreen(
                             snapshot = snapshot,
@@ -150,14 +159,13 @@ fun ThrottleApp(vm: MainViewModel) {
                             playingRadioUrl = playingRadioUrl,
                             contentPadding = listContentPadding,
                             onToggleDriver = { vm.toggleDriverTelemetry(it) },
-                            onComparePair = { vm.selectTelemetryPair(it) },
-                            onSelectCircuit = { vm.selectCircuit(it) },
-                            onSetMode = { vm.setLiveMode(it) },
                             onToggleRadio = { vm.toggleRadioPlayback(it) },
                         )
-                        selectedTabIdx == 2 -> StintsScreen(
+                        selectedTabIdx == 2 -> InsightsScreen(
                             snapshot = snapshot,
+                            selectedDrivers = selectedDrivers,
                             contentPadding = listContentPadding,
+                            onComparePair = { vm.selectTelemetryPair(it) },
                         )
                         selectedTabIdx == 3 -> StandingsScreen(
                             standings = standings,
@@ -177,7 +185,7 @@ fun ThrottleApp(vm: MainViewModel) {
                     }
                 }
 
-                // Layer 2: Progressive TopFadeBlur (BitChord style) + Floating Liquid Glass Top Header
+                // Progressive TopFadeBlur + Floating Header Pill
                 TopFadeBlur(
                     hazeState = hazeState,
                     pageColor = MaterialTheme.colorScheme.background,
@@ -213,9 +221,9 @@ fun ThrottleApp(vm: MainViewModel) {
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "${snapshot?.source ?: "sim"} • $wsState",
+                                    text = if (snapshot?.isLive == true) "LIVE" else wsState.uppercase(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
@@ -258,7 +266,7 @@ fun ThrottleApp(vm: MainViewModel) {
                                 Text(
                                     text = "Update v${avail.info.versionName} ready",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF22D3EE),
+                                    color = MaterialTheme.colorScheme.secondary,
                                 )
                                 Button(onClick = { vm.downloadAndInstallUpdate() }) {
                                     Text("Update Now")
@@ -268,7 +276,7 @@ fun ThrottleApp(vm: MainViewModel) {
                     }
                 }
 
-                // Layer 3: BitChord-Style Collapsible Floating Liquid Glass Dock
+                // BitChord-Style Collapsible Floating Liquid Glass Dock
                 FloatingGlassDock(
                     tabs = DOCK_TABS,
                     selectedIndex = selectedTabIdx,

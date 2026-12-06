@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.throttle.f1.data.model.CalendarRace
 import com.throttle.f1.data.model.RoundResultsResponse
 import com.throttle.f1.ui.components.LiquidGlassCard
+import com.throttle.f1.ui.components.NationalityBadge
 import com.throttle.f1.ui.components.RimChip
 
 @Composable
@@ -45,8 +46,8 @@ fun CalendarScreen(
     ) {
         item {
             Text(
-                text = "2026 F1 Calendar (${races.size} Rounds)",
-                style = MaterialTheme.typography.headlineMedium,
+                text = "2026 Calendar (${races.size} Rounds)",
+                style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -71,21 +72,23 @@ fun CalendarScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             Text(
                                 text = "R${race.round} • ${race.raceName}",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            Text(
-                                text = "${race.circuitName} (${race.country})",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                            NationalityBadge(
+                                nationality = race.country.ifBlank { race.locality },
+                                label = "${race.circuitName} • ${race.country}",
                             )
                             Text(
                                 text = "${race.date}${if (race.hasSprint) " • Sprint Weekend" else ""}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         RimChip(
@@ -111,7 +114,7 @@ fun CalendarScreen(
                                 Text(
                                     text = "• ${s.name}: ${s.datetime}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
@@ -126,7 +129,7 @@ fun CalendarScreen(
                                 Text(
                                     text = "P${r.position} ${r.code} (${r.teamName}) — ${r.time} (+${r.points.toInt()} pts)",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }

@@ -27,16 +27,19 @@ private val Context.appearanceDataStore: DataStore<Preferences> by preferencesDa
     name = "throttle_appearance_prefs"
 )
 
+fun normalizeBgTheme(raw: String?): String = when (raw?.trim()?.lowercase()) {
+    "white", "manga_morning", "light" -> "white"
+    "custom" -> "custom"
+    else -> "dark"
+}
+
 @Serializable
 data class WebSyncAppearancePayload(
     val glassBlur: Int = 26,
     val glassOpacity: Double = 0.36,
-    val glassSaturation: Int = 195,
-    val glassRim: Double = 0.26,
-    val topbarStyle: String = "clear",
-    val accentColor: String = "#E10600",
-    val bgTheme: String = "f1_velocity",
-    val bgIntensity: Double = 1.0,
+    val glassRim: Double = 0.55,
+    val accentColor: String = "#FF3B30",
+    val bgTheme: String = "dark",
     val bgMotion: Boolean = true,
     val lowLagMode: Boolean = false,
     val customBgFit: String = "cover",
@@ -47,16 +50,20 @@ data class WebSyncAppearancePayload(
     val uiDensity: String = "comfortable",
     val cornerStyle: String = "rounded",
     val fontScale: Double = 1.0,
+    val fontFamily: String = "inter",
+    val hazeEnabled: Boolean = true,
+    val hazeBlurDp: Double = 16.0,
+    val glassTintBalance: Double = 0.0,
     val streamRefreshMs: Int = 0,
 )
 
 data class UserUiPreferences(
     val serverUrl: String = BuildConfig.DEFAULT_SERVER_URL,
-    val accentColor: String = "#E10600",
-    val bgTheme: String = "f1_velocity",
-    val glassOpacity: Float = 0.36f,
-    val glassBlur: Int = 26,
-    val glassRim: Float = 0.26f,
+    val accentColor: String = "#FF3B30",
+    val bgTheme: String = "dark", // "dark" | "white" | "custom"
+    val glassOpacity: Float = 0.42f,
+    val glassBlur: Int = 22,
+    val glassRim: Float = 0.55f,
     val bgMotion: Boolean = true,
     val lowLagMode: Boolean = false,
     val streamRefreshMs: Int = 0,
@@ -70,6 +77,11 @@ data class UserUiPreferences(
     val uiDensity: String = "comfortable", // "comfortable" | "compact"
     val cornerStyle: String = "rounded", // "sharp" | "rounded" | "pill"
     val fontScale: Float = 1.0f,
+    val fontFamily: String = "inter", // "inter" | "jakarta" | "space" | "mono" | "system"
+    val hazeEnabled: Boolean = true,
+    val hazeBlurDp: Float = 16f,
+    val glassTintBalance: Float = 0f, // -1f (deep smoked dark) .. 0f (balanced) .. +1f (frosted white)
+    val glassRimAlpha: Float = 0.55f,
 )
 
 class AppearancePreferencesRepository(private val context: Context) {
@@ -94,6 +106,11 @@ class AppearancePreferencesRepository(private val context: Context) {
         val UI_DENSITY = stringPreferencesKey("ui_density")
         val CORNER_STYLE = stringPreferencesKey("corner_style")
         val FONT_SCALE = doublePreferencesKey("font_scale")
+        val FONT_FAMILY = stringPreferencesKey("font_family")
+        val HAZE_ENABLED = booleanPreferencesKey("haze_enabled")
+        val HAZE_BLUR_DP = doublePreferencesKey("haze_blur_dp")
+        val GLASS_TINT_BALANCE = doublePreferencesKey("glass_tint_balance")
+        val GLASS_RIM_ALPHA = doublePreferencesKey("glass_rim_alpha")
     }
 
     private val json = Json {
@@ -102,57 +119,42 @@ class AppearancePreferencesRepository(private val context: Context) {
         coerceInputValues = true
     }
 
-    val preferencesFlow: Flow<UserUiPreferences> = context.appearanceDataStore.data.map { p ->
-        UserUiPreferences(
-            serverUrl = p[Keys.SERVER_URL] ?: BuildConfig.DEFAULT_SERVER_URL,
-            accentColor = p[Keys.ACCENT_COLOR] ?: "#E10600",
-            bgTheme = p[Keys.BG_THEME] ?: "f1_velocity",
-            glassOpacity = (p[Keys.GLASS_OPACITY] ?: 0.36).toFloat(),
-            glassBlur = p[Keys.GLASS_BLUR] ?: 26,
-            glassRim = (p[Keys.GLASS_RIM] ?: 0.26).toFloat(),
-            bgMotion = p[Keys.BG_MOTION] ?: true,
-            lowLagMode = p[Keys.LOW_LAG_MODE] ?: false,
-            streamRefreshMs = p[Keys.STREAM_REFRESH_MS] ?: 0,
-            customBgUri = p[Keys.CUSTOM_BG_URI],
-            customBgKind = p[Keys.CUSTOM_BG_KIND],
-            customBgFit = p[Keys.CUSTOM_BG_FIT] ?: "cover",
-            customBgDim = (p[Keys.CUSTOM_BG_DIM] ?: 0.38).toFloat(),
-            customBgBlur = p[Keys.CUSTOM_BG_BLUR] ?: 0,
-            customBgPlaybackRate = (p[Keys.CUSTOM_BG_PLAYBACK_RATE] ?: 1.0).toFloat(),
-            lightInkMode = p[Keys.LIGHT_INK_MODE] ?: false,
-            uiDensity = p[Keys.UI_DENSITY] ?: "comfortable",
-            cornerStyle = p[Keys.CORNER_STYLE] ?: "rounded",
-            fontScale = (p[Keys.FONT_SCALE] ?: 1.0).toFloat(),
-        )
-    }
+    private fun fromPrefs(p: Preferences): UserUiPreferences = UserUiPreferences(
+        serverUrl = p[Keys.SERVER_URL] ?: BuildConfig.DEFAULT_SERVER_URL,
+        accentColor = p[Keys.ACCENT_COLOR] ?: "#FF3B30",
+        bgTheme = normalizeBgTheme(p[Keys.BG_THEME]),
+        glassOpacity = (p[Keys.GLASS_OPACITY] ?: 0.42).toFloat(),
+        glassBlur = p[Keys.GLASS_BLUR] ?: 22,
+        glassRim = (p[Keys.GLASS_RIM] ?: 0.55).toFloat(),
+        bgMotion = p[Keys.BG_MOTION] ?: true,
+        lowLagMode = p[Keys.LOW_LAG_MODE] ?: false,
+        streamRefreshMs = p[Keys.STREAM_REFRESH_MS] ?: 0,
+        customBgUri = p[Keys.CUSTOM_BG_URI],
+        customBgKind = p[Keys.CUSTOM_BG_KIND],
+        customBgFit = p[Keys.CUSTOM_BG_FIT] ?: "cover",
+        customBgDim = (p[Keys.CUSTOM_BG_DIM] ?: 0.38).toFloat(),
+        customBgBlur = p[Keys.CUSTOM_BG_BLUR] ?: 0,
+        customBgPlaybackRate = (p[Keys.CUSTOM_BG_PLAYBACK_RATE] ?: 1.0).toFloat(),
+        lightInkMode = p[Keys.LIGHT_INK_MODE] ?: false,
+        uiDensity = p[Keys.UI_DENSITY] ?: "comfortable",
+        cornerStyle = p[Keys.CORNER_STYLE] ?: "rounded",
+        fontScale = (p[Keys.FONT_SCALE] ?: 1.0).toFloat(),
+        fontFamily = p[Keys.FONT_FAMILY] ?: "inter",
+        hazeEnabled = p[Keys.HAZE_ENABLED] ?: true,
+        hazeBlurDp = (p[Keys.HAZE_BLUR_DP] ?: 16.0).toFloat(),
+        glassTintBalance = (p[Keys.GLASS_TINT_BALANCE] ?: 0.0).toFloat(),
+        glassRimAlpha = (p[Keys.GLASS_RIM_ALPHA] ?: 0.55).toFloat(),
+    )
+
+    val preferencesFlow: Flow<UserUiPreferences> = context.appearanceDataStore.data.map(::fromPrefs)
 
     suspend fun update(transform: (UserUiPreferences) -> UserUiPreferences) {
         context.appearanceDataStore.edit { mutable ->
-            val current = UserUiPreferences(
-                serverUrl = mutable[Keys.SERVER_URL] ?: BuildConfig.DEFAULT_SERVER_URL,
-                accentColor = mutable[Keys.ACCENT_COLOR] ?: "#E10600",
-                bgTheme = mutable[Keys.BG_THEME] ?: "f1_velocity",
-                glassOpacity = (mutable[Keys.GLASS_OPACITY] ?: 0.36).toFloat(),
-                glassBlur = mutable[Keys.GLASS_BLUR] ?: 26,
-                glassRim = (mutable[Keys.GLASS_RIM] ?: 0.26).toFloat(),
-                bgMotion = mutable[Keys.BG_MOTION] ?: true,
-                lowLagMode = mutable[Keys.LOW_LAG_MODE] ?: false,
-                streamRefreshMs = mutable[Keys.STREAM_REFRESH_MS] ?: 0,
-                customBgUri = mutable[Keys.CUSTOM_BG_URI],
-                customBgKind = mutable[Keys.CUSTOM_BG_KIND],
-                customBgFit = mutable[Keys.CUSTOM_BG_FIT] ?: "cover",
-                customBgDim = (mutable[Keys.CUSTOM_BG_DIM] ?: 0.38).toFloat(),
-                customBgBlur = mutable[Keys.CUSTOM_BG_BLUR] ?: 0,
-                customBgPlaybackRate = (mutable[Keys.CUSTOM_BG_PLAYBACK_RATE] ?: 1.0).toFloat(),
-                lightInkMode = mutable[Keys.LIGHT_INK_MODE] ?: false,
-                uiDensity = mutable[Keys.UI_DENSITY] ?: "comfortable",
-                cornerStyle = mutable[Keys.CORNER_STYLE] ?: "rounded",
-                fontScale = (mutable[Keys.FONT_SCALE] ?: 1.0).toFloat(),
-            )
+            val current = fromPrefs(mutable)
             val next = transform(current)
             mutable[Keys.SERVER_URL] = next.serverUrl.trim().trimEnd('/').ifBlank { BuildConfig.DEFAULT_SERVER_URL }
             mutable[Keys.ACCENT_COLOR] = next.accentColor
-            mutable[Keys.BG_THEME] = next.bgTheme
+            mutable[Keys.BG_THEME] = normalizeBgTheme(next.bgTheme)
             mutable[Keys.GLASS_OPACITY] = next.glassOpacity.toDouble()
             mutable[Keys.GLASS_BLUR] = next.glassBlur
             mutable[Keys.GLASS_RIM] = next.glassRim.toDouble()
@@ -177,6 +179,11 @@ class AppearancePreferencesRepository(private val context: Context) {
             mutable[Keys.UI_DENSITY] = next.uiDensity
             mutable[Keys.CORNER_STYLE] = next.cornerStyle
             mutable[Keys.FONT_SCALE] = next.fontScale.toDouble()
+            mutable[Keys.FONT_FAMILY] = next.fontFamily
+            mutable[Keys.HAZE_ENABLED] = next.hazeEnabled
+            mutable[Keys.HAZE_BLUR_DP] = next.hazeBlurDp.toDouble()
+            mutable[Keys.GLASS_TINT_BALANCE] = next.glassTintBalance.toDouble()
+            mutable[Keys.GLASS_RIM_ALPHA] = next.glassRimAlpha.toDouble()
         }
     }
 
@@ -186,9 +193,10 @@ class AppearancePreferencesRepository(private val context: Context) {
 
     suspend fun applySyncJsonMap(map: Map<String, JsonElement>) {
         update { cur ->
+            val rawBg = map["bgTheme"]?.jsonPrimitive?.content
             cur.copy(
                 accentColor = map["accentColor"]?.jsonPrimitive?.content ?: cur.accentColor,
-                bgTheme = map["bgTheme"]?.jsonPrimitive?.content ?: cur.bgTheme,
+                bgTheme = if (rawBg != null) normalizeBgTheme(rawBg) else cur.bgTheme,
                 glassOpacity = (map["glassOpacity"]?.jsonPrimitive?.doubleOrNull ?: cur.glassOpacity.toDouble()).toFloat(),
                 glassBlur = map["glassBlur"]?.jsonPrimitive?.intOrNull ?: cur.glassBlur,
                 glassRim = (map["glassRim"]?.jsonPrimitive?.doubleOrNull ?: cur.glassRim.toDouble()).toFloat(),
@@ -203,6 +211,10 @@ class AppearancePreferencesRepository(private val context: Context) {
                 uiDensity = map["uiDensity"]?.jsonPrimitive?.content ?: cur.uiDensity,
                 cornerStyle = map["cornerStyle"]?.jsonPrimitive?.content ?: cur.cornerStyle,
                 fontScale = (map["fontScale"]?.jsonPrimitive?.doubleOrNull ?: cur.fontScale.toDouble()).toFloat(),
+                fontFamily = map["fontFamily"]?.jsonPrimitive?.content ?: cur.fontFamily,
+                hazeEnabled = map["hazeEnabled"]?.jsonPrimitive?.booleanOrNull ?: cur.hazeEnabled,
+                hazeBlurDp = (map["hazeBlurDp"]?.jsonPrimitive?.doubleOrNull ?: cur.hazeBlurDp.toDouble()).toFloat(),
+                glassTintBalance = (map["glassTintBalance"]?.jsonPrimitive?.doubleOrNull ?: cur.glassTintBalance.toDouble()).toFloat(),
             )
         }
     }
@@ -242,6 +254,10 @@ class AppearancePreferencesRepository(private val context: Context) {
             uiDensity = prefs.uiDensity,
             cornerStyle = prefs.cornerStyle,
             fontScale = prefs.fontScale.toDouble(),
+            fontFamily = prefs.fontFamily,
+            hazeEnabled = prefs.hazeEnabled,
+            hazeBlurDp = prefs.hazeBlurDp.toDouble(),
+            glassTintBalance = prefs.glassTintBalance.toDouble(),
             streamRefreshMs = prefs.streamRefreshMs,
         )
         val raw = json.encodeToString(payload).toByteArray(Charsets.UTF_8)
