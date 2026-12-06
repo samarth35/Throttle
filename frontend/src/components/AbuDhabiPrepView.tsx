@@ -97,11 +97,11 @@ function YasMarinaArtCanvas({ points }: { points: [number, number][] }) {
       drawSegment(s1End, s2End, '#EC4899', 3.2, 'rgba(236,72,153,0.55)');
       drawSegment(s2End, n - 1, '#F59E0B', 3.2, 'rgba(245,158,11,0.55)');
 
-      const progress = ((now - start) / 7200) % 1;
+      const progress = (Math.max(0, now - start) / 7200) % 1;
       const idxFloat = progress * (n - 1);
-      const idx = Math.floor(idxFloat);
+      const idx = Math.max(0, Math.min(n - 1, Math.floor(idxFloat)));
       const nextIdx = (idx + 1) % n;
-      const t = idxFloat - idx;
+      const t = Math.max(0, idxFloat - idx);
       const [x1, y1] = toPx(points[idx]);
       const [x2, y2] = toPx(points[nextIdx]);
       const cx = x1 + (x2 - x1) * t;

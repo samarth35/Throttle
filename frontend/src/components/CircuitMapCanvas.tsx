@@ -9,6 +9,7 @@ interface CircuitMapCanvasProps {
   circuits: Record<string, CircuitMeta>;
   selectedDrivers: string[];
   onSelectDriver: (racingNumber: string) => void;
+  lowLagMode?: boolean;
 }
 
 interface InterpolatedCar {
@@ -29,6 +30,7 @@ export function CircuitMapCanvas({
   circuits,
   selectedDrivers,
   onSelectDriver,
+  lowLagMode = false,
 }: CircuitMapCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const carsRef = useRef<Map<string, InterpolatedCar>>(new Map());
@@ -88,9 +90,15 @@ export function CircuitMapCanvas({
     if (!ctx) return;
 
     let rafId = 0;
-    const render = () => {
+    let lastDraw = 0;
+    const render = (now = 0) => {
+      if (lowLagMode && now - lastDraw < 66) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
+      lastDraw = now;
       const rect = canvas.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = lowLagMode ? 1 : window.devicePixelRatio || 1;
       const w = Math.max(300, Math.floor(rect.width));
       const h = Math.max(260, Math.floor(rect.height));
       if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
@@ -240,7 +248,7 @@ export function CircuitMapCanvas({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [trackPoints, selectedDrivers, showLabels]);
+  }, [trackPoints, selectedDrivers, showLabels, lowLagMode]);
 
   const findNearestCar = (clientX: number, clientY: number): CarPosition | null => {
     const canvas = canvasRef.current;

@@ -7,6 +7,7 @@ import {
   Layers,
   SlidersHorizontal,
   Trophy,
+  Zap,
 } from 'lucide-react';
 import type { LiveSnapshot } from '../types/f1';
 import type { WsConnectionState } from '../hooks/useLiveStream';
@@ -19,6 +20,8 @@ interface TopBarProps {
   snapshot: LiveSnapshot | null;
   wsState: WsConnectionState;
   topbarStyle?: 'clear' | 'frosted';
+  lowLagMode: boolean;
+  onToggleLowLag: (enabled: boolean) => void;
   onToggleRecording: (enabled: boolean) => void;
 }
 
@@ -45,6 +48,8 @@ export function TopBar({
   snapshot,
   wsState,
   topbarStyle = 'clear',
+  lowLagMode,
+  onToggleLowLag,
   onToggleRecording,
 }: TopBarProps) {
   const source = snapshot?.source || 'simulator';
@@ -135,6 +140,17 @@ export function TopBar({
               onCheckedChange={(checked) => onToggleRecording(checked)}
             />
           </div>
+
+          <Button
+            size="sm"
+            variant={lowLagMode ? 'filled' : 'glass'}
+            tint={lowLagMode ? '#10B981' : undefined}
+            aria-label="Toggle Low Lag Mode"
+            icon={<Zap className="h-3.5 w-3.5" />}
+            onClick={() => onToggleLowLag(!lowLagMode)}
+          >
+            <span className="hidden md:inline">{lowLagMode ? 'Low Lag' : 'Fast'}</span>
+          </Button>
 
           <Button
             size="sm"

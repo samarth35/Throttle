@@ -168,3 +168,41 @@ def test_api_endpoints_and_websocket_simulator(tmp_path: Path) -> None:
         pred_res = client.get("/api/v1/predictor/status")
         assert pred_res.status_code == 200
         assert len(pred_res.json()["planned_models"]) == 3
+
+        # Preference Sync round-trip & missing code 404
+        sync_payload = {"accentColor": "#22D3EE", "lowLagMode": True, "bgTheme": "custom"}
+        sync_post = client.post("/api/v1/preferences/sync", json={"preferences": sync_payload})
+        assert sync_post.status_code == 200
+        sync_code = sync_post.json()["code"]
+        assert len(sync_code) == 6
+        assert sync_post.json()["expires_in_seconds"] == 86400
+
+        sync_get = client.get(f"/api/v1/preferences/sync/{sync_code.lower()}")
+        assert sync_get.status_code == 200
+        assert sync_get.json()["code"] == sync_code
+        assert sync_get.json()["preferences"] == sync_payload
+
+        sync_miss = client.get("/api/v1/preferences/sync/ZZZZZZ")
+        assert sync_miss.status_code == 404
+
+
+def test_app_version_env_override(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("ANDROID_LATEST_VERSION_CODE", "10203")
+    monkeypatch.setenv("ANDROID_LATEST_VERSION_NAME", "1.2.3")
+    monkeypatch.setenv("ANDROID_APK_URL", "https://example.com/throttle-1.2.3.apk")
+    monkeypatch.setenv("ANDROID_APK_SHA256", "a" * 64)
+    monkeypatch.setenv("ANDROID_RELEASE_NOTES", "In-app update test build")
+    monkeypatch.setenv("ANDROID_MANDATORY", "true")
+
+    app = create_app(db_path=tmp_path / "apex_ver.db", raw_dir=tmp_path / "raw_ver", enable_signalr=False)
+    with TestClient(app) as client:
+        r = client.get("/api/v1/app/version")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["version_code"] == 10203
+        assert body["version_name"] == "1.2.3"
+        assert body["apk_url"] == "https://example.com/throttle-1.2.3.apk"
+        assert body["sha256"] == "a" * 64
+        assert body["release_notes"] == "In-app update test build"
+        assert body["mandatory"] is True
+        assert body["source"] == "env"

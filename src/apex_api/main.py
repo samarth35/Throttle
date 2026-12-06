@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -40,6 +42,33 @@ class RadioTranscribeRequest(BaseModel):
     audio_url: str
     racing_number: str | None = None
     tla: str | None = None
+
+
+class PreferenceSyncRequest(BaseModel):
+    preferences: dict[str, Any]
+
+
+_DEFAULT_GITHUB_REPO = "samarth35/Apex-dataF1"
+_PREF_SYNC_TTL_SEC = 86400
+_VERSION_CACHE_TTL_SEC = 300
+
+
+def _parse_version_code(tag_name: str, body: str) -> tuple[int, str]:
+    """Extract (version_code, version_name) from GitHub release tag/body."""
+    cleaned_tag = re.sub(r"^(android-)?v", "", tag_name.strip(), flags=re.IGNORECASE)
+    version_name = cleaned_tag or "1.0.0"
+
+    body_match = re.search(r"versionCode\s*:\s*(\d+)", body or "", flags=re.IGNORECASE)
+    if body_match:
+        return int(body_match.group(1)), version_name
+
+    sem_match = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?", version_name)
+    if sem_match:
+        major = int(sem_match.group(1))
+        minor = int(sem_match.group(2) or 0)
+        patch = int(sem_match.group(3) or 0)
+        return max(1, major * 10000 + minor * 100 + patch), version_name
+    return 1, version_name
 
 
 def create_app(
@@ -321,6 +350,106 @@ def create_app(
     @app.get("/api/v1/circuits")
     async def get_circuits() -> dict[str, Any]:
         return {"count": len(circuits_data), "circuits": circuits_data}
+
+    @app.post("/api/v1/preferences/sync")
+    async def create_preference_sync(req: PreferenceSyncRequest) -> dict[str, Any]:
+        """Store UI appearance preferences under a short-lived 6-char sync code."""
+        code = secrets.token_hex(3).upper()
+        cache.set(f"pref_sync:{code}", req.preferences, ttl=_PREF_SYNC_TTL_SEC)
+        return {"code": code, "expires_in_seconds": _PREF_SYNC_TTL_SEC}
+
+    @app.get("/api/v1/preferences/sync/{code}")
+    async def get_preference_sync(code: str) -> dict[str, Any]:
+        """Retrieve stored UI appearance preferences by 6-char sync code."""
+        normalized = code.strip().upper()
+        prefs = cache.get(f"pref_sync:{normalized}")
+        if prefs is None:
+            raise HTTPException(status_code=404, detail="Sync code not found or expired")
+        return {"code": normalized, "preferences": prefs}
+
+    @app.get("/api/v1/app/version")
+    async def android_app_version() -> dict[str, Any]:
+        """Return latest Android APK release manifest for in-app self-updates."""
+        env_url = os.environ.get("ANDROID_APK_URL", "").strip()
+        env_code = os.environ.get("ANDROID_LATEST_VERSION_CODE", "").strip()
+        env_name = os.environ.get("ANDROID_LATEST_VERSION_NAME", "").strip()
+        if env_url or env_code or env_name:
+            try:
+                parsed_code = int(env_code) if env_code else 1
+            except ValueError:
+                parsed_code = 1
+            return {
+                "version_code": parsed_code,
+                "version_name": env_name or "1.0.0",
+                "apk_url": env_url or None,
+                "sha256": os.environ.get("ANDROID_APK_SHA256", "").strip() or None,
+                "release_notes": os.environ.get(
+                    "ANDROID_RELEASE_NOTES", "THROTTLE Android release"
+                ).strip(),
+                "published_at": None,
+                "mandatory": os.environ.get("ANDROID_MANDATORY", "0").strip().lower()
+                in ("1", "true", "yes"),
+                "source": "env",
+            }
+
+        cached_manifest = cache.get("android_app_version")
+        if cached_manifest is not None:
+            return cached_manifest
+
+        repo = os.environ.get("ANDROID_GITHUB_REPO", _DEFAULT_GITHUB_REPO).strip() or _DEFAULT_GITHUB_REPO
+        default_manifest: dict[str, Any] = {
+            "version_code": 1,
+            "version_name": "1.0.0",
+            "apk_url": None,
+            "sha256": None,
+            "release_notes": "Initial THROTTLE Android release",
+            "published_at": None,
+            "mandatory": False,
+            "source": "default",
+        }
+
+        try:
+            async with app.state.http.get(
+                f"https://api.github.com/repos/{repo}/releases/latest",
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "THROTTLE-F1-App/3.0",
+                },
+                timeout=aiohttp.ClientTimeout(total=5),
+            ) as resp:
+                if resp.status == 200:
+                    rel = await resp.json()
+                    tag_name = str(rel.get("tag_name") or "1.0.0")
+                    body = str(rel.get("body") or "")
+                    v_code, v_name = _parse_version_code(tag_name, body)
+                    assets = rel.get("assets") or []
+                    apk_url = None
+                    sha256 = None
+                    for asset in assets:
+                        name = str(asset.get("name") or "").lower()
+                        url = asset.get("browser_download_url")
+                        if name.endswith(".apk") and url and apk_url is None:
+                            apk_url = str(url)
+                    sha_match = re.search(r"sha256\s*:\s*([a-f0-9]{64})", body, flags=re.IGNORECASE)
+                    if sha_match:
+                        sha256 = sha_match.group(1).lower()
+                    manifest = {
+                        "version_code": v_code,
+                        "version_name": v_name,
+                        "apk_url": apk_url,
+                        "sha256": sha256,
+                        "release_notes": body.strip() or f"THROTTLE Android {v_name}",
+                        "published_at": rel.get("published_at"),
+                        "mandatory": "[mandatory]" in body.lower(),
+                        "source": "github_releases",
+                    }
+                    cache.set("android_app_version", manifest, ttl=_VERSION_CACHE_TTL_SEC)
+                    return manifest
+        except Exception as exc:
+            logger.debug("GitHub release check skipped/failed: %s", exc)
+
+        cache.set("android_app_version", default_manifest, ttl=60)
+        return default_manifest
 
     @app.get("/api/v1/predictor/status")
     async def predictor_status() -> dict[str, Any]:

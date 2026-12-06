@@ -20,7 +20,20 @@ import type { CircuitMeta } from './types/f1';
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('abudhabi');
   const [circuits, setCircuits] = useState<Record<string, CircuitMeta>>({});
-  const { settings, updateSetting, resetSettings } = useAppearanceSettings();
+  const {
+    settings,
+    customBg,
+    updateSetting,
+    applyPreset,
+    uploadCustomBackground,
+    removeCustomBackground,
+    exportSyncToken,
+    importSyncToken,
+    resetSettings,
+  } = useAppearanceSettings();
+  const effectiveThrottleMs = settings.lowLagMode
+    ? Math.max(1000, settings.streamRefreshMs)
+    : settings.streamRefreshMs;
   const {
     snapshot,
     wsState,
@@ -30,7 +43,7 @@ export default function App() {
     setMode,
     setCircuit,
     toggleRecording,
-  } = useLiveStream();
+  } = useLiveStream(effectiveThrottleMs);
 
   useEffect(() => {
     fetch('/api/v1/circuits')
@@ -41,20 +54,36 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  const activeTrackPoints =
+    (snapshot?.track_points?.length || 0) >= 8
+      ? snapshot!.track_points
+      : circuits[snapshot?.circuit_id || 'yas_marina']?.points || circuits.yas_marina?.points || [];
+
   return (
     <div className="relative min-h-screen text-[#F4F7FB] flex flex-col">
       <AmbientBackdrop
         theme={settings.bgTheme}
         intensity={settings.bgIntensity}
         motion={settings.bgMotion}
+        trackPoints={activeTrackPoints}
+        lowLagMode={settings.lowLagMode}
+        customBgUrl={customBg?.url ?? null}
+        customBgKind={customBg?.kind ?? null}
+        customBgFit={settings.customBgFit}
+        customBgDim={settings.customBgDim}
+        customBgBlur={settings.customBgBlur}
+        customBgPlaybackRate={settings.customBgPlaybackRate}
       />
 
+      <div className="relative z-10 flex min-h-screen flex-col">
       <TopBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
         snapshot={snapshot}
         wsState={wsState}
         topbarStyle={settings.topbarStyle}
+        lowLagMode={settings.lowLagMode}
+        onToggleLowLag={(enabled) => updateSetting('lowLagMode', enabled)}
         onToggleRecording={(enabled) => toggleRecording(enabled)}
       />
 
@@ -96,6 +125,7 @@ export default function App() {
                   circuits={circuits}
                   selectedDrivers={selectedDrivers}
                   onSelectDriver={toggleDriverTelemetry}
+                  lowLagMode={settings.lowLagMode}
                 />
                 <TelemetryPanel
                   snapshot={snapshot}
@@ -133,7 +163,13 @@ export default function App() {
         {activeTab === 'settings' && (
           <SettingsView
             settings={settings}
+            customBg={customBg}
             onUpdateSetting={updateSetting}
+            onApplyPreset={applyPreset}
+            onUploadCustomBg={uploadCustomBackground}
+            onRemoveCustomBg={removeCustomBackground}
+            onExportSyncToken={exportSyncToken}
+            onImportSyncToken={importSyncToken}
             onReset={resetSettings}
             snapshot={snapshot}
             circuits={circuits}
@@ -143,6 +179,7 @@ export default function App() {
           />
         )}
       </main>
+      </div>
     </div>
   );
 }

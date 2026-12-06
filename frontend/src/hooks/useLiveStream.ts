@@ -3,12 +3,18 @@ import type { LiveSnapshot } from '../types/f1';
 
 export type WsConnectionState = 'connecting' | 'connected' | 'reconnecting';
 
-export function useLiveStream() {
+export function useLiveStream(throttleMs = 0) {
   const [snapshot, setSnapshot] = useState<LiveSnapshot | null>(null);
   const [wsState, setWsState] = useState<WsConnectionState>('connecting');
   const [selectedDrivers, setSelectedDrivers] = useState<string[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   const selectedRef = useRef<string[]>([]);
+  const throttleMsRef = useRef<number>(throttleMs);
+  const lastEmitRef = useRef<number>(0);
+
+  useEffect(() => {
+    throttleMsRef.current = throttleMs;
+  }, [throttleMs]);
 
   useEffect(() => {
     selectedRef.current = selectedDrivers;
@@ -52,6 +58,7 @@ export function useLiveStream() {
     const startPolling = () => {
       if (disposed || pollTimer !== undefined) return;
       setWsState('connected');
+      const intervalMs = Math.max(1500, throttleMsRef.current || 1500);
       pollTimer = window.setInterval(() => {
         if (disposed) return;
         fetchSnapshot()
@@ -59,7 +66,7 @@ export function useLiveStream() {
             if (!disposed && data) setWsState('connected');
           })
           .catch(() => {});
-      }, 1500);
+      }, intervalMs);
     };
 
     const connect = () => {
@@ -85,6 +92,12 @@ export function useLiveStream() {
         try {
           const msg = JSON.parse(event.data);
           if ((msg.type === 'snapshot' || msg.type === 'tick') && msg.data) {
+            const minGap = throttleMsRef.current;
+            const now = performance.now();
+            if (msg.type === 'tick' && minGap > 0 && now - lastEmitRef.current < minGap) {
+              return;
+            }
+            lastEmitRef.current = now;
             setSnapshot(msg.data as LiveSnapshot);
             if (selectedRef.current.length === 0 && msg.data.selected_drivers?.length) {
               setSelectedDrivers(msg.data.selected_drivers.slice(0, 2));

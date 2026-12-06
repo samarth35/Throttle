@@ -1,0 +1,102 @@
+name: Build & Publish Android APK Release
+
+on:
+  push:
+    tags:
+      - 'android-v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name (e.g. 1.0.1)'
+        required: true
+        default: '1.0.1'
+      version_code:
+        description: 'Monotonically increasing integer versionCode'
+        required: true
+        default: '10001'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Derive version metadata
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            V_NAME="${{ github.event.inputs.version_name }}"
+            V_CODE="${{ github.event.inputs.version_code }}"
+            TAG="android-v${V_NAME}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            V_NAME="${TAG#android-v}"
+            V_NAME="${V_NAME#v}"
+            IFS='.' read -r MAJ MIN PAT <<< "${V_NAME%%-*}"
+            V_CODE=$(( ${MAJ:-1} * 10000 + ${MIN:-0} * 100 + ${PAT:-0} ))
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${V_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${V_CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare Android signing keystore
+        shell: bash
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; building with debug keystore."
+          fi
+
+      - name: Build release APK
+        run: |
+          gradle -p android assembleRelease \
+            -PversionCode=${{ steps.meta.outputs.version_code }} \
+            -PversionName=${{ steps.meta.outputs.version_name }} \
+            --no-daemon
+
+      - name: Package APK and SHA-256 checksum
+        id: pkg
+        shell: bash
+        run: |
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="throttle-android-v${{ steps.meta.outputs.version_name }}.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
+          echo "${SHA256}  ${APK_OUT}" > "${APK_OUT}.sha256"
+          echo "apk=${APK_OUT}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: THROTTLE Android v${{ steps.meta.outputs.version_name }}
+          body: |
+            Native Kotlin + Jetpack Compose release for THROTTLE F1.
+
+            versionCode: ${{ steps.meta.outputs.version_code }}
+            sha256: ${{ steps.pkg.outputs.sha256 }}
+          files: |
+            ${{ steps.pkg.outputs.apk }}
+            ${{ steps.pkg.outputs.apk }}.sha256

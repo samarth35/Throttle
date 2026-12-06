@@ -4,6 +4,8 @@
 /.pytest_cache
 /data
 /tests
+/android
+/.github
 /frontend/node_modules
 /frontend/dist
 /boardinfinity-auto-completer

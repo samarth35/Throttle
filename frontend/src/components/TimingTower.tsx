@@ -48,16 +48,16 @@ export function TimingTower({ leaderboard, selectedDrivers, onSelectDriver }: Ti
             <tr className="border-b border-white/10 bg-white/[0.03] text-xs font-medium text-white/55">
               <th className="py-2.5 pl-4 pr-2">Pos</th>
               <th className="py-2.5 px-2">Driver</th>
-              <th className="py-2.5 px-2 text-right">Int</th>
-              <th className="py-2.5 px-2 text-right">Gap</th>
-              <th className="py-2.5 px-2 text-right">Last lap</th>
-              <th className="py-2.5 px-2 text-right hidden md:table-cell">Best lap</th>
-              <th className="py-2.5 px-2 text-center hidden sm:table-cell">S1</th>
-              <th className="py-2.5 px-2 text-center hidden sm:table-cell">S2</th>
-              <th className="py-2.5 px-2 text-center hidden sm:table-cell">S3</th>
-              <th className="py-2.5 px-2 text-right">Trap</th>
-              <th className="py-2.5 px-2 text-center">Tyre</th>
-              <th className="py-2.5 pr-4 pl-2 text-right hidden md:table-cell">Pits</th>
+              <th className="py-2.5 px-1.5 text-right">Int</th>
+              <th className="py-2.5 px-1.5 text-right">Gap</th>
+              <th className="py-2.5 px-1.5 text-right">Last lap</th>
+              <th className="py-2.5 px-1.5 text-right hidden xl:table-cell">Best lap</th>
+              <th className="py-2.5 px-1.5 text-center hidden sm:table-cell">S1</th>
+              <th className="py-2.5 px-1.5 text-center hidden sm:table-cell">S2</th>
+              <th className="py-2.5 px-1.5 text-center hidden sm:table-cell">S3</th>
+              <th className="py-2.5 px-1.5 text-right">Trap</th>
+              <th className="py-2.5 pr-4 pl-1.5 text-center">Tyre</th>
+              <th className="py-2.5 pr-4 pl-1.5 text-right hidden 2xl:table-cell">Pits</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/[0.06]">
@@ -125,14 +125,14 @@ export function TimingTower({ leaderboard, selectedDrivers, onSelectDriver }: Ti
                       </div>
                     </td>
 
-                    <td className="py-2 px-2 text-right font-mono-num text-white/60">{row.interval}</td>
-                    <td className="py-2 px-2 text-right font-mono-num font-semibold text-white">
+                    <td className="py-2 px-1.5 text-right font-mono-num text-white/60">{row.interval}</td>
+                    <td className="py-2 px-1.5 text-right font-mono-num font-semibold text-white">
                       {row.gap_to_leader}
                     </td>
 
-                    <td className="py-2 px-2 text-right font-mono-num text-white/90">{row.last_lap}</td>
+                    <td className="py-2 px-1.5 text-right font-mono-num text-white/90">{row.last_lap}</td>
                     <td
-                      className={`py-2 px-2 text-right font-mono-num hidden md:table-cell ${
+                      className={`py-2 px-1.5 text-right font-mono-num hidden xl:table-cell ${
                         row.is_fastest_lap ? 'text-fuchsia-300 font-bold' : 'text-white/60'
                       }`}
                     >
@@ -161,14 +161,14 @@ export function TimingTower({ leaderboard, selectedDrivers, onSelectDriver }: Ti
                     })}
 
                     <td
-                      className={`py-2 px-2 text-right font-mono-num ${
+                      className={`py-2 px-1.5 text-right font-mono-num ${
                         isTopTrap ? 'text-cyan-300 font-bold' : 'text-white/75'
                       }`}
                     >
                       {row.speed_trap}
                     </td>
 
-                    <td className="py-2 px-2 text-center">
+                    <td className="py-2 pr-4 pl-1.5 text-center">
                       <div className="inline-flex items-center gap-1">
                         <span
                           className={`inline-flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold ${tyre.ring}`}
@@ -181,7 +181,7 @@ export function TimingTower({ leaderboard, selectedDrivers, onSelectDriver }: Ti
                       </div>
                     </td>
 
-                    <td className="py-2 pr-4 pl-2 text-right font-mono-num text-white/65 hidden md:table-cell">
+                    <td className="py-2 pr-4 pl-1.5 text-right font-mono-num text-white/65 hidden 2xl:table-cell">
                       {row.pit_stops}
                     </td>
                   </tr>
